@@ -2,142 +2,121 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>Overmax 楽曲情報パネル（DJMAX Twitch配信レイアウト用）</title>
+<title>Overmax 楽曲情報パネル（DJMAX Twitch配信レイアウト・ツートーン用）</title>
 <!--
   「DJMAX Twitch配信レイアウト」の楽曲情報パネル（692 × 216）をそのまま置き換えるブラウザソースです。
   OBS: ブラウザソース URL http://127.0.0.1:30250/panel ／ 幅 692 ・高さ 216 ／ 位置 X24・Y840
   パネルは不透明なので、背景画像に書き出された仮のテキスト（[楽曲タイトル] など）を覆い隠します。
+  外枠の線は背景画像側にあるので、このパネルには描きません。
 
   URL パラメータ
-    accent=FF4FA3   アクセント色（レイアウトの accent と同じ色を # なしで指定。既定 3FE0FF）
-    best=0          自己ベスト／リザルトの欄を隠す
-    result=0        リザルト画面で結果を表示しない
-    jacket=0        ジャケット画像を表示しない（枠だけ表示）
-    debug=1         未接続・未検出のときに状態を表示
+    tone=mono|red|cobalt   配色（レイアウトの tone と同じものを指定。既定 mono）
+    fg=F2F2F2&bg=111111    配色を直接指定する場合（# なし）
+    best=0                 BEST 欄の値を出さない
+    result=0               リザルト画面で結果を表示しない
+    jacket=0               ジャケット画像を表示しない
+    debug=1                未接続・未検出のときに状態を表示
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+KR:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --accent: #3FE0FF;
-    --gold: #FFD23F;
-    --bg: #111624;
-    --border: #232A3B;
-    --frame: #2A3142;
-    --well: #0A0D16;
-    --text: #F2F4F8;
-    --sub: #B7BFCE;
-    --dim: #8A93A6;
-    --faint: #5D6679;
-    --ink: #0B0E17;
+    --bg: #111111;
+    --fg: #F2F2F2;
     --jp: "Noto Sans JP", "Noto Sans KR", "Yu Gothic UI", "Malgun Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
-    --tech: "Chakra Petch", "Segoe UI", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+    --cond: "Barlow Condensed", "Bahnschrift SemiCondensed", "Arial Narrow", sans-serif;
   }
   html, body { margin: 0; padding: 0; width: 692px; height: 216px; overflow: hidden; background: transparent; }
-  body { font-family: var(--jp); color: var(--text); }
+  body { font-family: var(--jp); color: var(--fg); }
 
   #panel {
-    width: 692px; height: 216px; box-sizing: border-box;
-    padding: 20px 24px 20px 20px;
-    background: var(--bg); border: 1px solid var(--border);
+    position: relative; width: 692px; height: 216px; box-sizing: border-box;
+    padding: 34px 24px 16px 20px; background: var(--bg);
     display: flex; flex-direction: row; align-items: center; gap: 24px;
   }
 
-  /* ジャケット枠 168 × 168 */
-  #jacket-box {
-    position: relative; width: 168px; height: 168px; flex: 0 0 168px; box-sizing: border-box;
-    border: 1px solid var(--frame); background: var(--well);
-    display: flex; align-items: center; justify-content: center; color: var(--faint);
-    overflow: hidden;
+  /* 左上の見出しタグ */
+  #tag {
+    position: absolute; top: 0; left: 0; padding: 4px 10px;
+    background: var(--fg); color: var(--bg);
+    font-family: var(--cond); font-size: 15px; font-weight: 700; line-height: 1.2; letter-spacing: .14em;
   }
+  #tag.pb { animation: blink 1.2s steps(1) infinite; }
+  @keyframes blink { 50% { background: var(--bg); color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); } }
+
+  /* ジャケット 160 × 160 */
+  #jacket-box {
+    position: relative; width: 160px; height: 160px; flex: 0 0 160px; box-sizing: border-box;
+    border: 1px solid var(--fg); background: var(--bg); overflow: hidden;
+  }
+  #jacket-box .cross { position: absolute; top: 0; left: 0; transition: opacity .35s ease; }
+  #jacket-box.ok .cross { opacity: 0; }
   #jacket { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .35s ease; }
   #jacket.ok { opacity: 1; }
-  #jacket-box.ok .note { opacity: 0; }
-  .note { transition: opacity .35s ease; }
 
-  /* 右側の情報 */
-  #info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-  #info.swap { animation: swap .45s ease; }
-  @keyframes swap { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
-
-  .head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
-  #label {
-    flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
-    font-family: var(--tech); font-size: 16px; font-weight: 600; line-height: 1.2; letter-spacing: .24em;
-    color: var(--accent); white-space: nowrap;
-  }
-  #label.pb { color: var(--gold); }
+  /* 曲情報 */
+  #info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+  #info.swap, #boxes.swap { animation: swap .45s ease; }
+  @keyframes swap { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+  .pack-row { display: flex; flex-direction: row; min-height: 24px; }
   #pack {
-    flex: 0 1 auto; min-width: 0; padding: 2px 10px; border: 1px solid var(--frame);
-    font-size: 14px; line-height: 1.4; color: var(--dim);
+    flex: 0 1 auto; min-width: 0; padding: 2px 10px; border: 1px solid var(--fg);
+    font-size: 13px; font-weight: 500; line-height: 1.4;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  #pack:empty { display: none; }
-
-  /* NOW PLAYING のバー: プレイ中だけ動く */
-  .bars path { transform-box: fill-box; transform-origin: bottom; }
-  body.playing .bars path { animation: eq .9s ease-in-out infinite; }
-  body.playing .bars path:nth-child(2) { animation-delay: -.3s; }
-  body.playing .bars path:nth-child(3) { animation-delay: -.6s; }
-  @keyframes eq { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.45); } }
-
-  #title {
-    font-size: 34px; font-weight: 700; line-height: 1.2;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  #title.idle { color: var(--faint); }
-  #artist {
-    font-size: 18px; font-weight: 500; line-height: 1.4; color: var(--sub); min-height: 25px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-
+  #pack:empty { visibility: hidden; }
+  #title { font-size: 30px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist { font-size: 18px; font-weight: 400; line-height: 1.4; min-height: 25px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chart { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-top: 4px; min-height: 34px; }
   .badge {
     display: inline-flex; align-items: center; justify-content: center;
-    min-width: 52px; height: 34px; box-sizing: border-box; padding: 0 12px;
-    border: 1px solid var(--accent); font-family: var(--tech); font-weight: 700; letter-spacing: .06em; white-space: nowrap;
+    min-width: 56px; height: 34px; box-sizing: border-box; padding: 0 12px;
+    border: 1px solid var(--fg); font-family: var(--cond); font-weight: 700; white-space: nowrap;
   }
-  #mode { background: var(--accent); color: var(--ink); font-size: 17px; }
-  #diff { background: transparent; color: var(--accent); font-size: 16px; }
-  #level { margin-left: 8px; font-family: var(--tech); font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: .04em; color: var(--accent); white-space: nowrap; }
-  #score {
-    margin-left: auto; display: flex; align-items: baseline; gap: 8px; white-space: nowrap;
-    font-family: var(--tech); font-weight: 600; letter-spacing: .08em; color: var(--dim);
-  }
-  #score .k { font-size: 16px; }
-  #score .v { font-size: 22px; font-weight: 700; letter-spacing: .02em; color: var(--text); }
-  #score .v.none { color: var(--faint); }
-  #score .mc {
-    align-self: center; font-size: 12px; font-weight: 700; letter-spacing: .08em;
-    padding: 1px 6px; border: 1px solid var(--gold); color: var(--gold);
-  }
-  body.idle .chart > * { visibility: hidden; }
+  #mode { background: var(--fg); color: var(--bg); font-size: 20px; letter-spacing: .04em; }
+  #diff { background: transparent; color: var(--fg); font-size: 18px; letter-spacing: .08em; }
+  #level { margin-left: 8px; font-family: var(--cond); font-size: 32px; font-weight: 700; line-height: 1; letter-spacing: .02em; white-space: nowrap; }
 
-  #status { position: absolute; right: 8px; bottom: 4px; font-size: 11px; color: var(--faint); display: none; }
+  /* 右の数値ボックス（BEST / V-ARCHIVE） */
+  #boxes { width: 150px; flex: 0 0 150px; display: flex; flex-direction: column; gap: 8px; }
+  .box { box-sizing: border-box; border: 1px solid var(--fg); display: flex; flex-direction: column; }
+  .box .h {
+    display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px;
+    background: var(--fg); color: var(--bg);
+    font-family: var(--cond); font-size: 13px; font-weight: 700; line-height: 1.2; letter-spacing: .1em; white-space: nowrap;
+  }
+  .box .v {
+    min-height: 31px; padding: 4px 10px; text-align: right;
+    font-family: var(--cond); font-size: 26px; font-weight: 700; line-height: 1.2; letter-spacing: .02em; white-space: nowrap;
+  }
+
+  /* 曲が未検出のとき */
+  body.idle .chart > *, body.idle #boxes .v { visibility: hidden; }
+  #title.idle { font-weight: 500; opacity: .55; }
+
+  #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; opacity: .6; display: none; }
 </style>
 </head>
 <body class="idle">
   <div id="panel">
+    <div id="tag">NOW PLAYING</div>
     <div id="jacket-box">
-      <svg class="note" aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"></path><circle cx="6.5" cy="18" r="2.5"></circle><circle cx="16.5" cy="16" r="2.5"></circle></svg>
+      <svg class="cross" aria-hidden="true" width="158" height="158" viewBox="0 0 158 158" fill="none" stroke="currentColor" stroke-width="1"><path d="M0 0L158 158"></path><path d="M158 0L0 158"></path></svg>
       <img id="jacket" alt="">
     </div>
     <div id="info">
-      <div class="head">
-        <div id="label">
-          <svg class="bars" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M3 16V9"></path><path d="M9 16V3"></path><path d="M15 16V7"></path></svg>
-          <span id="label-text">NOW PLAYING</span>
-        </div>
-        <span id="pack"></span>
-      </div>
+      <div class="pack-row"><span id="pack"></span></div>
       <div id="title" class="idle">選曲中…</div>
       <div id="artist"></div>
       <div class="chart">
         <span class="badge" id="mode"></span>
         <span class="badge" id="diff"></span>
         <span id="level"></span>
-        <span id="score"></span>
       </div>
+    </div>
+    <div id="boxes">
+      <div class="box"><span class="h"><span id="box1-label">BEST</span><span id="box1-mark"></span></span><span class="v" id="box1"></span></div>
+      <div class="box"><span class="h"><span>V-ARCHIVE</span></span><span class="v" id="box2"></span></div>
     </div>
   </div>
   <div id="status"></div>
@@ -145,8 +124,18 @@
 <script>
 (() => {
   const q = new URLSearchParams(location.search);
-  const accent = (q.get("accent") || "").replace(/^#/, "");
-  if (/^[0-9a-fA-F]{6}$/.test(accent)) document.documentElement.style.setProperty("--accent", "#" + accent);
+  // レイアウトの tone と同じ配色
+  const TONES = {
+    mono:   { bg: "#111111", fg: "#F2F2F2" },
+    red:    { bg: "#111111", fg: "#FF4A3D" },
+    cobalt: { bg: "#ECEBE6", fg: "#1E3FD8" },
+  };
+  const tone = TONES[q.get("tone")] || TONES.mono;
+  const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
+  const root = document.documentElement.style;
+  root.setProperty("--bg", hex(q.get("bg")) || tone.bg);
+  root.setProperty("--fg", hex(q.get("fg")) || tone.fg);
+
   const opt = {
     best: q.get("best") !== "0",
     result: q.get("result") !== "0",
@@ -157,8 +146,7 @@
 
   const DIFF_NAMES = { NM: "NORMAL", HD: "HARD", MX: "MAXIMUM", SC: "SC" };
   const $ = id => document.getElementById(id);
-  const info = $("info"), title = $("title"), jacketImg = $("jacket"), jacketBox = $("jacket-box");
-  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const title = $("title"), jacketImg = $("jacket"), jacketBox = $("jacket-box");
   const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");
 
   let lastVersion = -1, lastKey = "", jacketId = null;
@@ -175,10 +163,10 @@
   }
 
   function fitTitle() {
-    // 長いタイトルは 34px → 20px まで縮めてから省略記号
-    let size = 34;
+    // 長いタイトルは 30px → 18px まで縮めてから省略記号
+    let size = 30;
     title.style.fontSize = size + "px";
-    while (title.scrollWidth > title.clientWidth + 1 && size > 20) {
+    while (title.scrollWidth > title.clientWidth + 1 && size > 18) {
       size -= 1;
       title.style.fontSize = size + "px";
     }
@@ -190,32 +178,35 @@
     el.style.display = opt.debug && msg ? "block" : "none";
   }
 
+  function restart(el) { el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); }
+
   function render(st) {
     const s = st.song;
-    document.body.classList.toggle("playing", st.scene === "Gameplay");
     setStatus(!st.connected ? "Overmax 未接続" : (!s ? "楽曲を検出待ち" : ""));
 
     if (!s) {
       document.body.classList.add("idle");
-      $("label-text").textContent = "NOW PLAYING";
-      $("label").classList.remove("pb");
+      $("tag").textContent = "NOW PLAYING";
+      $("tag").classList.remove("pb");
       $("pack").textContent = "";
       title.textContent = "選曲中…";
       title.classList.add("idle");
-      title.style.fontSize = "34px";
+      title.style.fontSize = "30px";
       $("artist").textContent = "";
+      $("box1-label").textContent = "BEST";
+      $("box1-mark").textContent = "";
       setJacket(null);
       lastKey = "";
       return;
     }
     document.body.classList.remove("idle");
 
-    // 見出し: 通常は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD
+    // 見出しタグ: 通常は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD（点滅）
     const r = st.result;
     const inResult = String(st.scene || "").startsWith("Result");
     const showResult = opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff;
-    $("label-text").textContent = showResult ? (r.is_pb ? "NEW RECORD" : "RESULT") : "NOW PLAYING";
-    $("label").classList.toggle("pb", !!(showResult && r.is_pb));
+    $("tag").textContent = showResult ? (r.is_pb ? "NEW RECORD" : "RESULT") : "NOW PLAYING";
+    $("tag").classList.toggle("pb", !!(showResult && r.is_pb));
 
     $("pack").textContent = s.dlc_name || s.dlc || "";
     title.textContent = s.title || "";
@@ -225,21 +216,22 @@
     $("diff").textContent = DIFF_NAMES[s.diff] || s.diff || "";
     $("level").textContent = s.level != null ? "Lv. " + s.level : "";
 
-    // BPM の位置: 自己ベスト（リザルト画面では今回の RATE）
-    let html = "";
+    // 上のボックス: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO なら見出しの右に表示
     if (showResult) {
-      html = `<span class="k">RATE</span><span class="v">${esc(pct(r.rate))}</span>` + (r.is_max_combo ? `<span class="mc">MC</span>` : "");
-    } else if (opt.best) {
-      html = `<span class="k">BEST</span><span class="v${s.best_rate == null ? " none" : ""}">${esc(pct(s.best_rate))}</span>`
-           + (s.best_rate != null && s.is_max_combo ? `<span class="mc">MC</span>` : "");
+      $("box1-label").textContent = "RATE";
+      $("box1").textContent = pct(r.rate);
+      $("box1-mark").textContent = r.is_max_combo ? "MAX COMBO" : "";
+    } else {
+      $("box1-label").textContent = "BEST";
+      $("box1").textContent = opt.best ? pct(s.best_rate) : "";
+      $("box1-mark").textContent = opt.best && s.best_rate != null && s.is_max_combo ? "MAX COMBO" : "";
     }
-    $("score").innerHTML = html;
+    // 下のボックス: V-Archive 非公式難易度（DJ POWER は Overmax から取得できないため）
+    $("box2").textContent = s.floor_name || "—";
 
     setJacket(s.song_id);
     const key = [s.song_id, s.mode, s.diff].join("|");
-    if (key !== lastKey) {
-      info.classList.remove("swap"); void info.offsetWidth; info.classList.add("swap");
-    }
+    if (key !== lastKey) { restart($("info")); restart($("boxes")); }
     lastKey = key;
     fitTitle();
   }

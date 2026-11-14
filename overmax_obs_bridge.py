@@ -75,6 +75,29 @@ def endpoint_candidates(overmax_dir: Optional[str]) -> list:
     return [d / "cache" / "ipc_endpoint.json" for d in dirs]
 
 
+def load_dlc_names(args: argparse.Namespace) -> Dict[str, str]:
+    """Overmax が保存している V-Archive の DLC 一覧（cache/dlcs.json）から、コード→収録パック名の対応を作る"""
+    found = []
+    for endpoint in endpoint_candidates(args.overmax_dir):
+        path = endpoint.with_name("dlcs.json")
+        try:
+            found.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    for _, path in sorted(found, reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        names = {}
+        for d in data if isinstance(data, list) else []:
+            if isinstance(d, dict) and d.get("dlcCode") and d.get("dlcName"):
+                names[str(d["dlcCode"])] = str(d["dlcName"])
+        if names:
+            return names
+    return {}
+
+
 def resolve_endpoint(args: argparse.Namespace) -> Tuple[str, int, str]:
     """(host, port, 説明) を返す。--overmax-port 指定時はそれを優先。"""
     if args.overmax_port:
@@ -182,6 +205,7 @@ class OvermaxClient:
         self.base_url = ""
         self._rpc_id = 0
         self._song_cache: Dict[int, Dict[str, Any]] = {}
+        self._dlc_names: Dict[str, str] = {}
 
     def rpc(self, method: str, params: Optional[list] = None) -> Optional[Any]:
         self._rpc_id += 1
@@ -231,6 +255,7 @@ class OvermaxClient:
             "title": ctx.get("title") or info.get("title") or f"Song #{song_id}",
             "composer": info.get("composer"),
             "dlc": info.get("dlc"),
+            "dlc_name": self._dlc_names.get(str(info.get("dlc") or "")) or info.get("dlc"),
             "mode": mode,
             "diff": diff,
             "level": level,
@@ -331,6 +356,7 @@ class OvermaxClient:
                 # Overmax は 15 秒ごとに ping を送るので、30 秒無音なら切断とみなす
                 with OPENER.open(req, timeout=30.0) as resp:
                     log(f"Overmax に接続しました: {self.base_url} （{src}）")
+                    self._dlc_names = load_dlc_names(self.args) or self._dlc_names
                     warned = False
                     self.state.set_connection(True, self.base_url)
                     for env in self.iter_sse(resp):
@@ -386,7 +412,7 @@ def text_outputs(snap: Dict[str, Any]) -> Dict[str, str]:
         "level.txt": "" if s.get("level") is None else str(s["level"]),
         "floor.txt": s.get("floor_name") or "",
         "best_rate.txt": best,
-        "dlc.txt": s.get("dlc") or "",
+        "dlc.txt": s.get("dlc_name") or s.get("dlc") or "",
         "result.txt": result,
         "scene.txt": snap.get("scene") or "",
     }
@@ -562,16 +588,20 @@ def make_handler(state: BridgeState, html_path: Path, jackets: JacketStore):
             else:
                 self._send(404, "text/plain; charset=utf-8", b"jacket not found")
 
+        def _send_html(self, file: Path) -> None:
+            try:
+                body = file.read_bytes()  # 毎回読み直すので HTML の編集はリロードで反映
+            except OSError:
+                self._send(500, "text/plain; charset=utf-8", f"{file} が見つかりません".encode("utf-8"))
+                return
+            self._send(200, "text/html; charset=utf-8", body)
+
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path in ("/", "/overlay", "/overlay.html"):
-                try:
-                    body = html_path.read_bytes()  # 毎回読み直すので HTML の編集はリロードで反映
-                except OSError:
-                    self._send(500, "text/plain; charset=utf-8",
-                               f"{html_path} が見つかりません".encode("utf-8"))
-                    return
-                self._send(200, "text/html; charset=utf-8", body)
+                self._send_html(html_path)
+            elif path in ("/panel", "/panel.html"):  # 配信レイアウト用の楽曲情報パネル
+                self._send_html(SCRIPT_DIR / "panel.html")
             elif path == "/state.json":
                 body = json.dumps(state.snapshot(), ensure_ascii=False).encode("utf-8")
                 self._send(200, "application/json; charset=utf-8", body)
@@ -631,6 +661,7 @@ def main() -> int:
 
     log("Overmax → OBS ブリッジを起動しました")
     log(f"  ブラウザソースの URL : http://127.0.0.1:{args.port}/")
+    log(f"  配信レイアウト用     : http://127.0.0.1:{args.port}/panel  （692×216、X24 / Y840）")
     log(f"  ジャケットだけ表示   : http://127.0.0.1:{args.port}/?view=jacket")
     log(f"  状態確認用 JSON      : http://127.0.0.1:{args.port}/state.json")
     if out_dir is not None:

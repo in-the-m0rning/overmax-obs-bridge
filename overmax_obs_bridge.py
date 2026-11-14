@@ -1,0 +1,652 @@
+#!/usr/bin/env python3
+"""
+Overmax -> OBS ブリッジ
+
+Overmax のローカル IPC (SSE `GET /events` + JSON-RPC `POST /rpc`) を受信し、
+OBS で使える形に変換して出力します。
+
+  1. ブラウザソース用:  http://127.0.0.1:30250/          (overlay.html を配信)
+                        http://127.0.0.1:30250/state.json (現在の楽曲情報 JSON)
+                        http://127.0.0.1:30250/jacket/<song_id>.jpg (ジャケット画像)
+  2. テキストソース用:  obs_text/*.txt                    (変更時のみ上書き)
+  3. 画像ソース用:      obs_text/jacket.jpg               (現在の曲のジャケット)
+
+ジャケット画像は V-Archive から曲ごとに 1 回だけダウンロードし、jacket_cache/ に保存します。
+jackets/<song_id>.jpg を置くと、その画像が優先されます（V-Archive に無い曲の差し替え用）。
+
+Overmax の IPC は SSE 応答に CORS ヘッダーを付けないため、OBS のブラウザソースから
+直接 /events に接続するとブラウザ側でブロックされます。このスクリプトが同一オリジンで
+HTML と JSON を配信することでその問題を回避します。
+
+必要なもの: Python 3.8 以降（追加パッケージ不要）
+
+使い方:
+  python overmax_obs_bridge.py
+  python overmax_obs_bridge.py --overmax-dir "D:\\Games\\overmax"   # ポータブル版の場所
+  python overmax_obs_bridge.py --overmax-port 30110                  # ポートを直接指定
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, Iterator, Optional, Tuple
+
+PROTOCOL_ID = "overmax-ipc/1"
+DEFAULT_OVERMAX_PORT = 30110
+DEFAULT_BRIDGE_PORT = 30250
+# Overmax 作者のジャケット DB 生成スクリプト (orphera/overmax-image-db) と同じ取得元
+DEFAULT_JACKET_URL = "https://v-archive.net/s3/images/jackets/{song_id}.jpg"
+SCRIPT_DIR = Path(__file__).resolve().parent
+
+# Windows のシステムプロキシ設定に localhost 通信が巻き込まれないよう、プロキシを無効化
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def log(msg: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Overmax エンドポイントの解決
+# ─────────────────────────────────────────────────────────────────────────────
+
+def endpoint_candidates(overmax_dir: Optional[str]) -> list:
+    """cache/ipc_endpoint.json の候補パス（ポータブル版・インストール版の両方）"""
+    dirs = []
+    if overmax_dir:
+        dirs.append(Path(overmax_dir))
+    env_dir = os.environ.get("OVERMAX_DATA_DIR", "").strip()
+    if env_dir:
+        dirs.append(Path(env_dir))
+    local_appdata = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_appdata:
+        dirs.append(Path(local_appdata) / "Overmax")
+    dirs.append(SCRIPT_DIR)
+    dirs.append(Path.cwd())
+    return [d / "cache" / "ipc_endpoint.json" for d in dirs]
+
+
+def resolve_endpoint(args: argparse.Namespace) -> Tuple[str, int, str]:
+    """(host, port, 説明) を返す。--overmax-port 指定時はそれを優先。"""
+    if args.overmax_port:
+        return "127.0.0.1", args.overmax_port, "--overmax-port"
+
+    found = []
+    for path in endpoint_candidates(args.overmax_dir):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if data.get("host") and data.get("port"):
+            try:
+                found.append((path.stat().st_mtime, data["host"], int(data["port"]), str(path)))
+            except OSError:
+                pass
+    if found:
+        found.sort(reverse=True)  # 一番新しく書かれたファイルを採用
+        _, host, port, src = found[0]
+        return host, port, src
+    return "127.0.0.1", DEFAULT_OVERMAX_PORT, "既定値"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 共有状態
+# ─────────────────────────────────────────────────────────────────────────────
+
+class BridgeState:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.connected = False
+        self.overmax_url: Optional[str] = None
+        self.scene = "Unknown"
+        self.song: Optional[Dict[str, Any]] = None
+        self.result: Optional[Dict[str, Any]] = None
+        self.version = 0
+        self.updated_ms = 0
+
+    def _touch(self) -> None:
+        self.version += 1
+        self.updated_ms = int(time.time() * 1000)
+
+    def set_connection(self, connected: bool, url: Optional[str]) -> None:
+        with self._lock:
+            if self.connected != connected or self.overmax_url != url:
+                self.connected, self.overmax_url = connected, url
+                self._touch()
+
+    def set_scene(self, scene: str) -> None:
+        with self._lock:
+            if scene != self.scene:
+                self.scene = scene
+                if scene == "Gameplay":
+                    self.result = None  # 次のプレイが始まったら前回リザルトを消す
+                self._touch()
+
+    def in_result(self) -> bool:
+        with self._lock:
+            return self.scene.startswith("Result")
+
+    def current_song(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            return dict(self.song) if self.song else None
+
+    def set_song(self, song: Dict[str, Any]) -> None:
+        with self._lock:
+            prev = self.song
+            same_chart = prev is not None and all(
+                prev.get(k) == song.get(k) for k in ("song_id", "mode", "diff")
+            )
+            if not same_chart:
+                self.result = None  # 別の譜面に移ったらリザルト表示を消す
+            if prev != song:
+                self.song = song
+                self._touch()
+
+    def set_result(self, result: Dict[str, Any]) -> None:
+        with self._lock:
+            self.result = result
+            self._touch()
+
+    def snapshot(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "bridge": "overmax-obs-bridge",
+                "protocol": PROTOCOL_ID,
+                "connected": self.connected,
+                "overmax_url": self.overmax_url,
+                "scene": self.scene,
+                "song": dict(self.song) if self.song else None,
+                "result": dict(self.result) if self.result else None,
+                "version": self.version,
+                "updated_ms": self.updated_ms,
+            }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Overmax クライアント（SSE 受信 + RPC）
+# ─────────────────────────────────────────────────────────────────────────────
+
+class OvermaxClient:
+    def __init__(self, args: argparse.Namespace, state: BridgeState) -> None:
+        self.args = args
+        self.state = state
+        self.base_url = ""
+        self._rpc_id = 0
+        self._song_cache: Dict[int, Dict[str, Any]] = {}
+
+    def rpc(self, method: str, params: Optional[list] = None) -> Optional[Any]:
+        self._rpc_id += 1
+        body = json.dumps(
+            {"jsonrpc": "2.0", "id": self._rpc_id, "method": method, "params": params or []}
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/rpc", data=body, method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with OPENER.open(req, timeout=3.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:  # Overmax は RPC エラー時に HTTP 500 を返す
+            try:
+                data = json.loads(e.read().decode("utf-8"))
+            except Exception:
+                return None
+        except Exception:
+            return None
+        return data.get("result") if isinstance(data, dict) else None
+
+    def song_info(self, song_id: int) -> Optional[Dict[str, Any]]:
+        if song_id in self._song_cache:
+            return self._song_cache[song_id]
+        info = self.rpc("get_song_info", [song_id])
+        if isinstance(info, dict):
+            self._song_cache[song_id] = info
+            return info
+        return None
+
+    def build_song(self, ctx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        song_id = ctx.get("song_id")
+        if not isinstance(song_id, int):
+            return None
+        mode, diff = ctx.get("mode"), ctx.get("diff")
+        info = self.song_info(song_id) or {}
+        level, floor_name = None, ctx.get("floor_name")
+        for p in info.get("patterns") or []:
+            if p.get("mode") == mode and p.get("diff") == diff:
+                level = p.get("level")
+                floor_name = floor_name or p.get("floor_name")
+                break
+        rate = ctx.get("rate")
+        return {
+            "song_id": song_id,
+            "title": ctx.get("title") or info.get("title") or f"Song #{song_id}",
+            "composer": info.get("composer"),
+            "dlc": info.get("dlc"),
+            "mode": mode,
+            "diff": diff,
+            "level": level,
+            "floor_name": floor_name,
+            # 選曲画面で読み取った自己ベスト（未プレイは 0）
+            "best_rate": round(rate, 2) if isinstance(rate, (int, float)) and rate > 0 else None,
+            "is_max_combo": bool(ctx.get("is_max_combo")),
+        }
+
+    def _keep_previous_best(self, song: Dict[str, Any]) -> None:
+        """リザルト画面で読んだ rate は「今回の結果」なので、自己ベスト欄には入れない"""
+        cur = self.state.current_song()
+        same = cur is not None and all(cur.get(k) == song.get(k) for k in ("song_id", "mode", "diff"))
+        song["best_rate"] = cur.get("best_rate") if same else None
+        song["is_max_combo"] = bool(cur.get("is_max_combo")) if same else False
+
+    def _apply_context(self, ctx: Dict[str, Any], announce: bool) -> None:
+        song = self.build_song(ctx)
+        if not song:
+            return
+        if self.state.in_result():
+            self._keep_previous_best(song)
+        self.state.set_song(song)
+        if announce:
+            log(f"楽曲: {song['title']} [{song['mode']} {song['diff']}"
+                f"{' Lv.' + str(song['level']) if song['level'] is not None else ''}]")
+
+    def handle_event(self, env: Dict[str, Any]) -> None:
+        etype = env.get("type")
+        payload = env.get("payload") or {}
+
+        if etype == "state_snapshot":
+            self.state.set_scene(str(payload.get("scene") or "Unknown"))
+            ctx = payload.get("context")
+            if isinstance(ctx, dict):
+                self._apply_context(ctx, announce=True)
+        elif etype == "scene_detected":
+            self.state.set_scene(str(payload.get("scene") or "Unknown"))
+        elif etype == "song_detected":
+            self._apply_context(payload, announce=True)
+        elif etype == "context_updated":
+            ctx = payload.get("context")
+            if isinstance(ctx, dict):
+                self._apply_context(ctx, announce=False)
+        elif etype == "play_verified":
+            # 選曲画面で記録を読み取ったときにも届くので、リザルト画面のものだけ「結果」として扱う
+            if not self.state.in_result():
+                return
+            song = self.build_song(payload)
+            if song:
+                if not payload.get("is_pb"):
+                    self._keep_previous_best(song)
+                self.state.set_song(song)
+            rate = payload.get("rate")
+            result = {
+                "song_id": payload.get("song_id"),
+                "mode": payload.get("mode"),
+                "diff": payload.get("diff"),
+                "rate": round(rate, 2) if isinstance(rate, (int, float)) else None,
+                "is_max_combo": bool(payload.get("is_max_combo")),
+                "is_pb": bool(payload.get("is_pb")),
+                "ts_ms": env.get("ts_ms") or int(time.time() * 1000),
+            }
+            self.state.set_result(result)
+            log(f"リザルト: {result['rate']}%"
+                f"{' MAX COMBO' if result['is_max_combo'] else ''}"
+                f"{' NEW RECORD' if result['is_pb'] else ''}")
+
+    @staticmethod
+    def iter_sse(resp) -> Iterator[Dict[str, Any]]:
+        data_lines: list = []
+        for raw in resp:
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            if line == "":
+                if data_lines:
+                    try:
+                        obj = json.loads("\n".join(data_lines))
+                        if isinstance(obj, dict):
+                            yield obj
+                    except ValueError:
+                        pass
+                    data_lines = []
+                continue
+            if line.startswith(":"):  # ": ping" ハートビート
+                continue
+            if line.startswith("data:"):
+                data_lines.append(line[5:].lstrip(" "))
+
+    def run_forever(self, stop: threading.Event) -> None:
+        warned = False
+        while not stop.is_set():
+            host, port, src = resolve_endpoint(self.args)
+            self.base_url = f"http://{host}:{port}"
+            req = urllib.request.Request(
+                f"{self.base_url}/events", headers={"Accept": "text/event-stream"}
+            )
+            try:
+                # Overmax は 15 秒ごとに ping を送るので、30 秒無音なら切断とみなす
+                with OPENER.open(req, timeout=30.0) as resp:
+                    log(f"Overmax に接続しました: {self.base_url} （{src}）")
+                    warned = False
+                    self.state.set_connection(True, self.base_url)
+                    for env in self.iter_sse(resp):
+                        self.handle_event(env)
+                        if stop.is_set():
+                            break
+                raise ConnectionError("ストリームが終了しました")
+            except Exception as e:  # noqa: BLE001 - 何があっても再接続する
+                if self.state.connected or not warned:
+                    log(f"Overmax に接続できません（{self.base_url}）: {e}")
+                    log("  → Overmax の 設定(⚙) > 詳細 > 配信・外部アプリ連携 がオンか確認してください。2秒後に再試行します…")
+                    warned = True
+                self.state.set_connection(False, self.base_url)
+                stop.wait(2.0)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# テキストファイル出力（OBS「テキスト (GDI+)」の「ファイルから読み取り」用）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def fmt_rate(v: Optional[float]) -> str:
+    return f"{v:.2f}%" if isinstance(v, (int, float)) else ""
+
+
+def text_outputs(snap: Dict[str, Any]) -> Dict[str, str]:
+    s = snap.get("song") or {}
+    r = snap.get("result") or {}
+    chart = " ".join(x for x in (s.get("mode"), s.get("diff")) if x)
+    if s.get("level") is not None:
+        chart += f" Lv.{s['level']}"
+    best = fmt_rate(s.get("best_rate"))
+    if best and s.get("is_max_combo"):
+        best += " MAX COMBO"
+    now = ""
+    if s:
+        now = s.get("title") or ""
+        if s.get("composer"):
+            now += f" / {s['composer']}"
+        if chart:
+            now += f"  [{chart}]"
+    result = ""
+    if r:
+        result = fmt_rate(r.get("rate"))
+        if r.get("is_max_combo"):
+            result += " MAX COMBO"
+        if r.get("is_pb"):
+            result += " NEW RECORD"
+    return {
+        "now_playing.txt": now,
+        "title.txt": s.get("title") or "",
+        "composer.txt": s.get("composer") or "",
+        "chart.txt": chart,
+        "level.txt": "" if s.get("level") is None else str(s["level"]),
+        "floor.txt": s.get("floor_name") or "",
+        "best_rate.txt": best,
+        "dlc.txt": s.get("dlc") or "",
+        "result.txt": result,
+        "scene.txt": snap.get("scene") or "",
+    }
+
+
+def atomic_write(path: Path, text: str) -> bool:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+    except OSError:
+        return False
+    for _ in range(5):  # OBS が読み込み中だと Windows で置換に失敗することがある
+        try:
+            os.replace(tmp, path)
+            return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
+def text_writer_loop(state: BridgeState, out_dir: Path, stop: threading.Event) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written: Dict[str, str] = {}
+    last_version = -1
+    while not stop.is_set():
+        snap = state.snapshot()
+        if snap["version"] != last_version or len(written) == 0:
+            for name, text in text_outputs(snap).items():
+                if written.get(name) != text and atomic_write(out_dir / name, text):
+                    written[name] = text
+            last_version = snap["version"]
+        stop.wait(0.2)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ジャケット画像（V-Archive から取得してローカルにキャッシュ）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def image_type(data: bytes) -> Optional[str]:
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+class JacketStore:
+    RETRY_AFTER_SEC = 600  # 取得に失敗した曲は 10 分間再試行しない
+
+    def __init__(self, url_template: str, cache_dir: Path, override_dir: Path, online: bool) -> None:
+        self.url_template = url_template
+        self.cache_dir = cache_dir
+        self.override_dir = override_dir
+        self.online = online
+        self._lock = threading.Lock()
+        self._failed: Dict[int, float] = {}
+        self._opener = urllib.request.build_opener()  # 外部通信はシステムのプロキシ設定に従う
+
+    def _local(self, song_id: int) -> Optional[bytes]:
+        for d in (self.override_dir, self.cache_dir):
+            p = d / f"{song_id}.jpg"
+            try:
+                data = p.read_bytes()
+            except OSError:
+                continue
+            if image_type(data):
+                return data
+        return None
+
+    def get(self, song_id: int) -> Optional[bytes]:
+        data = self._local(song_id)
+        if data or not self.online:
+            return data
+        with self._lock:  # 同じ曲を同時に二重ダウンロードしない
+            data = self._local(song_id)
+            if data:
+                return data
+            if self._failed.get(song_id, 0) > time.time():
+                return None
+            url = self.url_template.format(song_id=song_id)
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "overmax-obs-bridge/1.1"})
+                with self._opener.open(req, timeout=8.0) as resp:
+                    data = resp.read(5 * 1024 * 1024)
+                if not image_type(data):
+                    raise ValueError("画像ではないデータが返されました")
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                tmp = self.cache_dir / f"{song_id}.jpg.tmp"
+                tmp.write_bytes(data)
+                os.replace(tmp, self.cache_dir / f"{song_id}.jpg")
+                self._failed.pop(song_id, None)
+                return data
+            except Exception as e:  # noqa: BLE001
+                self._failed[song_id] = time.time() + self.RETRY_AFTER_SEC
+                log(f"ジャケット画像を取得できませんでした (song_id={song_id}): {e}")
+                return None
+
+
+def jacket_file_loop(state: BridgeState, jackets: JacketStore, out_path: Optional[Path],
+                     stop: threading.Event) -> None:
+    """曲が変わったらジャケットを先読みし、OBS 画像ソース用の jacket.jpg を差し替える"""
+    last_id: Optional[int] = None
+    last_mtime = 0
+    while not stop.is_set():
+        song = state.current_song()
+        song_id = song.get("song_id") if song else None
+        if isinstance(song_id, int) and song_id != last_id:
+            data = jackets.get(song_id)
+            if out_path is not None:
+                if data and atomic_write_bytes(out_path, data):
+                    # OBS の画像ソースは更新日時（秒単位）の変化で再読み込みするので、必ず 1 秒以上進める
+                    last_mtime = max(int(time.time()), last_mtime + 1)
+                    try:
+                        os.utime(out_path, (last_mtime, last_mtime))
+                    except OSError:
+                        pass
+                elif not data:
+                    try:  # 画像が無い曲では前の曲のジャケットを残さない（OBS 側は非表示になる）
+                        out_path.unlink()
+                    except OSError:
+                        pass
+            last_id = song_id
+        stop.wait(0.2)
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> bool:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(data)
+    except OSError:
+        return False
+    for _ in range(5):
+        try:
+            os.replace(tmp, path)
+            return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# HTTP サーバー（OBS ブラウザソース用）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def make_handler(state: BridgeState, html_path: Path, jackets: JacketStore):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "OvermaxObsBridge/1.1"
+
+        def _send(self, status: int, ctype: str, body: bytes, cache: str = "no-store") -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_jacket(self, key: str) -> None:
+            # /jacket/<song_id>.jpg（曲ごとに固定）または /jacket/current.jpg（今の曲）
+            key = key[:-4] if key.endswith(".jpg") else key
+            if key == "current":
+                song = state.current_song()
+                song_id, cache = (song or {}).get("song_id"), "no-store"
+            else:
+                song_id = int(key) if key.isdigit() else None
+                cache = "max-age=86400"
+            data = jackets.get(song_id) if isinstance(song_id, int) else None
+            if data:
+                self._send(200, image_type(data) or "image/jpeg", data, cache)
+            else:
+                self._send(404, "text/plain; charset=utf-8", b"jacket not found")
+
+        def do_GET(self) -> None:  # noqa: N802
+            path = self.path.split("?", 1)[0]
+            if path in ("/", "/overlay", "/overlay.html"):
+                try:
+                    body = html_path.read_bytes()  # 毎回読み直すので HTML の編集はリロードで反映
+                except OSError:
+                    self._send(500, "text/plain; charset=utf-8",
+                               f"{html_path} が見つかりません".encode("utf-8"))
+                    return
+                self._send(200, "text/html; charset=utf-8", body)
+            elif path == "/state.json":
+                body = json.dumps(state.snapshot(), ensure_ascii=False).encode("utf-8")
+                self._send(200, "application/json; charset=utf-8", body)
+            elif path.startswith("/jacket/"):
+                self._send_jacket(path[len("/jacket/"):])
+            else:
+                self._send(404, "text/plain; charset=utf-8", b"not found")
+
+        def log_message(self, *_args) -> None:  # アクセスログは出さない
+            pass
+
+    return Handler
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Overmax の楽曲情報を OBS に表示するためのブリッジ")
+    ap.add_argument("--overmax-dir", help="overmax.exe のあるフォルダ（ポータブル版）。"
+                    "省略時は %%LOCALAPPDATA%%\\Overmax などを自動探索")
+    ap.add_argument("--overmax-port", type=int, default=0,
+                    help="Overmax の IPC ポートを直接指定（自動探索しない）")
+    ap.add_argument("--port", type=int, default=DEFAULT_BRIDGE_PORT,
+                    help=f"このブリッジが待ち受けるポート（既定: {DEFAULT_BRIDGE_PORT}）")
+    ap.add_argument("--text-dir", default=str(SCRIPT_DIR / "obs_text"),
+                    help="テキストファイルの出力先（既定: スクリプトと同じ場所の obs_text）")
+    ap.add_argument("--no-text", action="store_true", help="テキストファイルを出力しない")
+    ap.add_argument("--html", default=str(SCRIPT_DIR / "overlay.html"),
+                    help="ブラウザソースに配信する HTML（既定: overlay.html）")
+    ap.add_argument("--no-jacket-download", action="store_true",
+                    help="ジャケット画像をネットから取得しない（jackets/ と jacket_cache/ にある画像だけ使う）")
+    ap.add_argument("--jacket-url", default=DEFAULT_JACKET_URL,
+                    help="ジャケット画像の取得元 URL（{song_id} が曲 ID に置き換わる）")
+    args = ap.parse_args()
+
+    state = BridgeState()
+    stop = threading.Event()
+    jackets = JacketStore(args.jacket_url, SCRIPT_DIR / "jacket_cache", SCRIPT_DIR / "jackets",
+                          online=not args.no_jacket_download)
+
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", args.port),
+                                    make_handler(state, Path(args.html), jackets))
+    except OSError as e:
+        log(f"ポート {args.port} を開けません: {e}  （--port で別の番号を指定してください）")
+        return 1
+    httpd.daemon_threads = True
+
+    client = OvermaxClient(args, state)
+    threading.Thread(target=client.run_forever, args=(stop,), daemon=True).start()
+    out_dir = None if args.no_text else Path(args.text_dir)
+    if out_dir is not None:
+        threading.Thread(target=text_writer_loop, args=(state, out_dir, stop), daemon=True).start()
+    threading.Thread(target=jacket_file_loop,
+                     args=(state, jackets, out_dir / "jacket.jpg" if out_dir else None, stop),
+                     daemon=True).start()
+
+    log("Overmax → OBS ブリッジを起動しました")
+    log(f"  ブラウザソースの URL : http://127.0.0.1:{args.port}/")
+    log(f"  ジャケットだけ表示   : http://127.0.0.1:{args.port}/?view=jacket")
+    log(f"  状態確認用 JSON      : http://127.0.0.1:{args.port}/state.json")
+    if out_dir is not None:
+        log(f"  テキスト・画像出力先 : {out_dir.resolve()}")
+    log("  終了するには Ctrl+C")
+
+    try:
+        httpd.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        httpd.server_close()
+        log("終了しました")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

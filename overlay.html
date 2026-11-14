@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Overmax Now Playing</title>
+<!--
+  OBS ブラウザソース用オーバーレイ（overmax_obs_bridge.py が配信）
+  URL: http://127.0.0.1:30250/
+
+  URL パラメータで表示を切り替えられます（例: http://127.0.0.1:30250/?compact=1&best=0）
+    jacket=0          ジャケット画像を表示しない
+    view=jacket       ジャケット画像だけを表示（ソースの幅・高さいっぱいに表示）
+    compact=1         1 行のコンパクト表示
+    best=0            自己ベスト行を隠す
+    floor=0           V-Archive 非公式難易度を隠す
+    result=0          リザルト画面での結果表示をしない
+    align=right       右寄せ（画面右側に置く場合。ジャケットも右側になります）
+    scenes=Freestyle,Gameplay   指定したシーンのときだけ表示（既定: 常に表示）
+    debug=1           未接続・未検出のときも状態メッセージを表示
+
+  色やサイズは下の :root の変数を書き換えてください（保存後、OBS でソースを右クリック→「更新」）。
+-->
+<style>
+  :root {
+    --width: 640px;
+    --jacket-size: 112px;
+    --jacket-radius: 6px;
+    --title-size: 32px;
+    --sub-size: 18px;
+    --panel-bg: rgba(10, 12, 20, 0.78);
+    --panel-radius: 10px;
+    --text: #ffffff;
+    --text-dim: rgba(255, 255, 255, 0.72);
+    --badge-bg: rgba(255, 255, 255, 0.12);
+    --nm: #f2c12e;
+    --hd: #ff8c1a;
+    --mx: #ff3b5c;
+    --sc: #b04dff;
+    --best: #7fe3ff;
+    --pb: #ffd84a;
+    --font: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: var(--font); color: var(--text); }
+
+  #card {
+    box-sizing: border-box;
+    width: var(--width);
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 18px 12px 18px;
+    background: var(--panel-bg);
+    border-radius: var(--panel-radius);
+    position: relative;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity .35s ease, transform .35s ease;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6);
+  }
+  #card.show { opacity: 1; transform: none; }
+  #card.swap { animation: swap .45s ease; }
+  @keyframes swap { 0% { opacity: .2; transform: translateX(-10px); } 100% { opacity: 1; transform: none; } }
+  #card::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+    border-radius: var(--panel-radius) 0 0 var(--panel-radius);
+    background: var(--accent, #888);
+  }
+
+  /* ジャケット */
+  #jacket-box {
+    flex: none; width: var(--jacket-size); height: var(--jacket-size);
+    margin-left: 4px; border-radius: var(--jacket-radius); overflow: hidden;
+    background: rgba(255,255,255,.08);
+    box-shadow: 0 2px 8px rgba(0,0,0,.45);
+  }
+  #jacket { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s ease; }
+  #jacket.ok { opacity: 1; }
+  body.no-jacket #jacket-box { display: none; }
+  body.no-jacket #card { padding-left: 22px; }
+
+  .info { flex: 1; min-width: 0; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .badge {
+    font-size: 15px; font-weight: 700; letter-spacing: .04em;
+    padding: 2px 8px; border-radius: 5px; background: var(--badge-bg); line-height: 1.35;
+    white-space: nowrap;
+  }
+  .badge.diff { background: var(--accent, #888); color: #111; text-shadow: none; }
+  .level { font-size: 18px; font-weight: 700; white-space: nowrap; }
+  .floor { font-size: 15px; color: var(--text-dim); white-space: nowrap; }
+
+  #title {
+    font-size: var(--title-size); font-weight: 700; line-height: 1.25;
+    margin: 4px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #composer {
+    font-size: var(--sub-size); color: var(--text-dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #bottom { margin-top: 6px; font-size: 17px; font-weight: 600; min-height: 1.3em; }
+  .best-label { color: var(--text-dim); font-size: 14px; letter-spacing: .08em; }
+  .best { color: var(--best); }
+  .mc { color: var(--pb); font-size: 14px; letter-spacing: .06em; }
+  .pb { color: #111; background: var(--pb); padding: 1px 7px; border-radius: 4px; font-size: 14px; text-shadow: none; }
+
+  /* align=right */
+  body.right #card { margin-left: auto; flex-direction: row-reverse; text-align: right; }
+  body.right #card::before { left: auto; right: 0; border-radius: 0 var(--panel-radius) var(--panel-radius) 0; }
+  body.right #jacket-box { margin-left: 0; margin-right: 4px; }
+  body.right.no-jacket #card { padding-left: 18px; padding-right: 22px; }
+  body.right .row { justify-content: flex-end; }
+
+  /* compact=1: 1 行表示 */
+  body.compact #card { width: auto; max-width: var(--width); display: inline-flex; gap: 10px; padding: 6px 14px 6px 12px; }
+  body.compact.right { text-align: right; }
+  body.compact #jacket-box { width: 40px; height: 40px; margin-left: 2px; border-radius: 4px; }
+  body.compact.right #jacket-box { margin-left: 0; margin-right: 2px; }
+  body.compact .info { display: flex; align-items: center; gap: 10px; }
+  body.compact.right .info { flex-direction: row-reverse; }
+  body.compact #title { font-size: 22px; margin: 0; max-width: 400px; }
+  body.compact #composer, body.compact #bottom { display: none; }
+  body.compact .head { order: 2; }
+  body.compact.right .head { order: 0; }
+
+  /* view=jacket: ジャケットだけ */
+  body.jacket-only #card { width: 100vw; height: 100vh; padding: 0; background: none; display: block; text-shadow: none; }
+  body.jacket-only #card::before, body.jacket-only .info { display: none; }
+  body.jacket-only #jacket-box { width: 100%; height: 100%; margin: 0; background: none; box-shadow: none; }
+  body.jacket-only #jacket { object-fit: contain; }
+
+  #status { font-size: 14px; color: var(--text-dim); padding: 6px 10px; background: var(--panel-bg); border-radius: 6px; display: none; width: max-content; }
+  body.right #status { margin-left: auto; }
+</style>
+</head>
+<body>
+  <div id="card">
+    <div id="jacket-box"><img id="jacket" alt=""></div>
+    <div class="info">
+      <div class="row head">
+        <span class="badge" id="mode"></span>
+        <span class="badge diff" id="diff"></span>
+        <span class="level" id="level"></span>
+        <span class="floor" id="floor"></span>
+      </div>
+      <div id="title"></div>
+      <div id="composer"></div>
+      <div id="bottom" class="row"></div>
+    </div>
+  </div>
+  <div id="status"></div>
+
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const opt = {
+    jacketOnly: q.get("view") === "jacket",
+    jacket: q.get("jacket") !== "0",
+    compact: q.get("compact") === "1",
+    best: q.get("best") !== "0",
+    floor: q.get("floor") !== "0",
+    result: q.get("result") !== "0",
+    right: q.get("align") === "right",
+    debug: q.get("debug") === "1",
+    scenes: (q.get("scenes") || "").split(",").map(s => s.trim()).filter(Boolean),
+    poll: Math.max(150, Number(q.get("poll")) || 400),
+  };
+  if (opt.jacketOnly) { opt.jacket = true; opt.compact = false; document.body.classList.add("jacket-only"); }
+  if (!opt.jacket) document.body.classList.add("no-jacket");
+  if (opt.compact) document.body.classList.add("compact");
+  if (opt.right) document.body.classList.add("right");
+
+  const $ = id => document.getElementById(id);
+  const card = $("card"), statusEl = $("status"), jacketImg = $("jacket");
+  const css = getComputedStyle(document.documentElement);
+  const diffColor = d => css.getPropertyValue("--" + String(d || "").toLowerCase()).trim() || "#888";
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "");
+
+  let lastVersion = -1, lastKey = "", baseTitleSize = null, jacketId = null;
+
+  // ジャケット: 読み込み完了まで前の画像を残し、届いたら差し替える。無い曲は空枠にする
+  function setJacket(songId) {
+    if (!opt.jacket || songId === jacketId) return;
+    jacketId = songId;
+    const src = "/jacket/" + songId + ".jpg";
+    const pre = new Image();
+    pre.onload = () => { if (jacketId === songId) { jacketImg.src = src; jacketImg.classList.add("ok"); } };
+    pre.onerror = () => { if (jacketId === songId) { jacketImg.classList.remove("ok"); jacketImg.removeAttribute("src"); } };
+    pre.src = src;
+  }
+
+  function fitTitle() {
+    const el = $("title");
+    if (baseTitleSize === null) baseTitleSize = parseFloat(getComputedStyle(el).fontSize);
+    let size = baseTitleSize;
+    el.style.fontSize = size + "px";
+    // 長いタイトルは 60% まで縮小してから省略記号
+    while (el.scrollWidth > el.clientWidth + 1 && size > baseTitleSize * 0.6) {
+      size -= 1;
+      el.style.fontSize = size + "px";
+    }
+  }
+
+  function setStatus(msg) {
+    statusEl.textContent = msg;
+    statusEl.style.display = opt.debug && msg ? "block" : "none";
+  }
+
+  function render(st) {
+    const s = st.song;
+    const sceneOk = !opt.scenes.length || opt.scenes.includes(st.scene);
+    if (!st.connected) setStatus("Overmax 未接続（IPC がオフ、または Overmax が起動していません）");
+    else if (!s) setStatus("楽曲を検出待ち…（選曲画面で曲を選んでください）");
+    else setStatus("");
+
+    if (!s || !sceneOk) {
+      card.classList.remove("show");
+      return;
+    }
+
+    setJacket(s.song_id);
+    card.style.setProperty("--accent", diffColor(s.diff));
+    $("mode").textContent = s.mode || "";
+    $("diff").textContent = s.diff || "";
+    $("level").textContent = s.level != null ? "Lv." + s.level : "";
+    const floorEl = $("floor");
+    floorEl.textContent = opt.floor && s.floor_name ? "V-Archive " + s.floor_name : "";
+    floorEl.style.display = floorEl.textContent ? "" : "none";
+
+    if (opt.compact) {
+      $("title").textContent = s.title + (s.composer ? " / " + s.composer : "");
+    } else {
+      $("title").textContent = s.title || "";
+      $("composer").textContent = s.composer || "";
+    }
+
+    // 下段: リザルト画面なら今回の結果、それ以外は自己ベスト
+    const r = st.result;
+    const inResult = String(st.scene || "").startsWith("Result");
+    let html = "";
+    if (opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff) {
+      html = `<span class="best-label">RESULT</span><span class="best">${esc(pct(r.rate))}</span>`
+           + (r.is_max_combo ? `<span class="mc">MAX COMBO</span>` : "")
+           + (r.is_pb ? `<span class="pb">NEW RECORD</span>` : "");
+    } else if (opt.best) {
+      html = s.best_rate != null
+        ? `<span class="best-label">BEST</span><span class="best">${esc(pct(s.best_rate))}</span>`
+          + (s.is_max_combo ? `<span class="mc">MAX COMBO</span>` : "")
+        : `<span class="best-label">BEST</span><span class="best-label">—</span>`;
+    }
+    $("bottom").innerHTML = html;
+    $("bottom").style.display = html && !opt.compact ? "" : "none";
+
+    // ジャケットのみ表示では、曲が変わったときだけ切り替えアニメーションを出す
+    const key = opt.jacketOnly ? String(s.song_id) : [s.song_id, s.mode, s.diff].join("|");
+    if (key !== lastKey && card.classList.contains("show")) {
+      card.classList.remove("swap"); void card.offsetWidth; card.classList.add("swap");
+    }
+    lastKey = key;
+    card.classList.add("show");
+    if (!opt.jacketOnly) fitTitle();
+  }
+
+  async function tick() {
+    try {
+      const res = await fetch("/state.json", { cache: "no-store" });
+      const st = await res.json();
+      if (st.version !== lastVersion) {
+        lastVersion = st.version;
+        render(st);
+      }
+    } catch (e) {
+      lastVersion = -1;
+      setStatus("ブリッジ（overmax_obs_bridge.py）に接続できません");
+    } finally {
+      setTimeout(tick, opt.poll);
+    }
+  }
+  tick();
+})();
+</script>
+</body>
+</html>

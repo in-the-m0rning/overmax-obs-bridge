@@ -1,0 +1,6 @@
+# 実行時に生成されるファイル
+obs_text/
+jacket_cache/
+__pycache__/
+*.pyc
+*.tmp

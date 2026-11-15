@@ -12,7 +12,7 @@
   URL パラメータ
     tone=mono|red|cobalt   配色（レイアウトの tone と同じものを指定。既定 mono）
     fg=F2F2F2&bg=111111    配色を直接指定する場合（# なし）
-    best=0                 BEST 欄の値を出さない
+    best=0                 自己ベスト（BEST）欄を出さない（リザルト画面の RATE は出る）
     result=0               リザルト画面で結果を表示しない
     jacket=0               ジャケット画像を表示しない
     debug=1                未接続・未検出のときに状態を表示
@@ -56,7 +56,7 @@
 
   /* 曲情報 */
   #info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-  #info.swap, #boxes.swap { animation: swap .45s ease; }
+  #info.swap { animation: swap .45s ease; }
   @keyframes swap { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
   .pack-row { display: flex; flex-direction: row; min-height: 24px; }
   #pack {
@@ -76,22 +76,31 @@
   #mode { background: var(--fg); color: var(--bg); font-size: 20px; letter-spacing: .04em; }
   #diff { background: transparent; color: var(--fg); font-size: 18px; letter-spacing: .08em; }
   #level { margin-left: 8px; font-family: var(--cond); font-size: 32px; font-weight: 700; line-height: 1; letter-spacing: .02em; white-space: nowrap; }
+  /* 公式レベルの右に V-Archive 非公式難易度を括弧つきで */
+  #floor { margin-left: 6px; font-size: 24px; font-weight: 600; letter-spacing: .02em; }
+  #floor:empty { display: none; }
 
-  /* 右の数値ボックス（BEST / V-ARCHIVE） */
-  #boxes { width: 150px; flex: 0 0 150px; display: flex; flex-direction: column; gap: 8px; }
-  .box { box-sizing: border-box; border: 1px solid var(--fg); display: flex; flex-direction: column; }
-  .box .h {
-    display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px;
+  /* 自己ベスト: 下の段の右端。見出し（反転）と値を横に並べる */
+  #best {
+    margin-left: auto; flex: 0 0 auto; height: 34px; box-sizing: border-box;
+    display: flex; flex-direction: row; align-items: stretch;
+    border: 1px solid var(--fg); white-space: nowrap;
+  }
+  #best .h {
+    display: flex; flex-direction: column; justify-content: center; padding: 0 8px;
     background: var(--fg); color: var(--bg);
-    font-family: var(--cond); font-size: 13px; font-weight: 700; line-height: 1.2; letter-spacing: .1em; white-space: nowrap;
+    font-family: var(--cond); font-size: 13px; font-weight: 700; line-height: 1.1; letter-spacing: .1em;
   }
-  .box .v {
-    min-height: 31px; padding: 4px 10px; text-align: right;
-    font-family: var(--cond); font-size: 26px; font-weight: 700; line-height: 1.2; letter-spacing: .02em; white-space: nowrap;
+  #best-mark { font-size: 10px; letter-spacing: .06em; }
+  #best-mark:empty { display: none; }
+  #best .v {
+    display: flex; align-items: center; padding: 0 10px;
+    font-family: var(--cond); font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: .02em;
   }
+  body.no-best #best { display: none; }
 
   /* 曲が未検出のとき */
-  body.idle .chart > *, body.idle #boxes .v { visibility: hidden; }
+  body.idle .chart > * { visibility: hidden; }
   #title.idle { font-weight: 500; opacity: .55; }
 
   #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; opacity: .6; display: none; }
@@ -111,12 +120,9 @@
       <div class="chart">
         <span class="badge" id="mode"></span>
         <span class="badge" id="diff"></span>
-        <span id="level"></span>
+        <span id="level"><span id="lv"></span><span id="floor"></span></span>
+        <span id="best"><span class="h"><span id="best-label">BEST</span><span id="best-mark"></span></span><span class="v" id="best-value"></span></span>
       </div>
-    </div>
-    <div id="boxes">
-      <div class="box"><span class="h"><span id="box1-label">BEST</span><span id="box1-mark"></span></span><span class="v" id="box1"></span></div>
-      <div class="box"><span class="h"><span>V-ARCHIVE</span></span><span class="v" id="box2"></span></div>
     </div>
   </div>
   <div id="status"></div>
@@ -193,8 +199,6 @@
       title.classList.add("idle");
       title.style.fontSize = "30px";
       $("artist").textContent = "";
-      $("box1-label").textContent = "BEST";
-      $("box1-mark").textContent = "";
       setJacket(null);
       lastKey = "";
       return;
@@ -214,24 +218,25 @@
     $("artist").textContent = s.composer || "";
     $("mode").textContent = s.mode || "";
     $("diff").textContent = DIFF_NAMES[s.diff] || s.diff || "";
-    $("level").textContent = s.level != null ? "Lv. " + s.level : "";
+    // 公式レベル + 括弧つきの V-Archive 非公式難易度（無い譜面では括弧ごと出さない）
+    $("lv").textContent = s.level != null ? "Lv. " + s.level : "";
+    $("floor").textContent = s.floor_name ? "(" + s.floor_name + ")" : "";
 
-    // 上のボックス: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO なら見出しの右に表示
+    // 下の段の右端: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO なら見出しの下に表示
     if (showResult) {
-      $("box1-label").textContent = "RATE";
-      $("box1").textContent = pct(r.rate);
-      $("box1-mark").textContent = r.is_max_combo ? "MAX COMBO" : "";
+      $("best-label").textContent = "RATE";
+      $("best-value").textContent = pct(r.rate);
+      $("best-mark").textContent = r.is_max_combo ? "MAX COMBO" : "";
     } else {
-      $("box1-label").textContent = "BEST";
-      $("box1").textContent = opt.best ? pct(s.best_rate) : "";
-      $("box1-mark").textContent = opt.best && s.best_rate != null && s.is_max_combo ? "MAX COMBO" : "";
+      $("best-label").textContent = "BEST";
+      $("best-value").textContent = pct(s.best_rate);
+      $("best-mark").textContent = s.best_rate != null && s.is_max_combo ? "MAX COMBO" : "";
     }
-    // 下のボックス: V-Archive 非公式難易度（DJ POWER は Overmax から取得できないため）
-    $("box2").textContent = s.floor_name || "—";
+    document.body.classList.toggle("no-best", !showResult && !opt.best);
 
     setJacket(s.song_id);
     const key = [s.song_id, s.mode, s.diff].join("|");
-    if (key !== lastKey) { restart($("info")); restart($("boxes")); }
+    if (key !== lastKey) restart($("info"));
     lastKey = key;
     fitTitle();
   }

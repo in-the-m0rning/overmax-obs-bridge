@@ -2,124 +2,140 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>Overmax 楽曲情報パネル（DJMAX Twitch配信レイアウト・ツートーン用）</title>
+<title>Overmax 楽曲情報パネル（DJMAX Twitch配信レイアウト・ネオブルータリズム用）</title>
 <!--
   「DJMAX Twitch配信レイアウト」の楽曲情報パネル（692 × 216）をそのまま置き換えるブラウザソースです。
   OBS: ブラウザソース URL http://127.0.0.1:30250/panel ／ 幅 692 ・高さ 216 ／ 位置 X24・Y840
-  パネルは不透明なので、背景画像に書き出された仮のテキスト（[楽曲タイトル] など）を覆い隠します。
-  外枠の線は背景画像側にあるので、このパネルには描きません。
+  パネルの内側は不透明なので、背景画像に書き出された仮のテキスト（[楽曲タイトル] など）を覆い隠します。
+  外枠の線と色付きの影は背景画像側にあるので、このパネルには描きません。
 
   URL パラメータ
-    tone=mono|red|cobalt   配色（レイアウトの tone と同じものを指定。既定 mono）
-    fg=F2F2F2&bg=111111    配色を直接指定する場合（# なし）
-    best=0                 自己ベスト（BEST）欄を出さない（リザルト画面の RATE は出る）
-    result=0               リザルト画面で結果を表示しない
-    jacket=0               ジャケット画像を表示しない
-    debug=1                未接続・未検出のときに状態を表示
+    palette=pop|lime|pink|cyan   配色（レイアウトの palette と同じものを指定。既定 pop）
+    accent=6EE7F2                アクセント色を直接指定する場合（# なし）
+    best=0                       自己ベスト（BEST）欄を出さない（リザルト画面の RATE は出る）
+    result=0                     リザルト画面で結果を表示しない
+    jacket=0                     ジャケット画像を表示しない
+    debug=1                      未接続・未検出のときに状態を表示
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@500;700&family=Noto+Sans+JP:wght@500;700;900&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #111111;
-    --fg: #F2F2F2;
+    --accent: #6EE7F2;   /* NOW PLAYING パネルの色（pop / cyan） */
+    --hot: #FF8AD8;      /* NEW RECORD のときのタグの色 */
+    --panel: #232326;
+    --well: #2E2E33;
+    --line: #F4F4F0;
+    --text: #F4F4F0;
+    --sub: #B9B9B3;
+    --ink: #111111;
     --jp: "Noto Sans JP", "Noto Sans KR", "Yu Gothic UI", "Malgun Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
-    --cond: "Barlow Condensed", "Bahnschrift SemiCondensed", "Arial Narrow", sans-serif;
+    --grot: "Space Grotesk", "Noto Sans JP", "Noto Sans CJK JP", "Segoe UI", sans-serif;
+    --black: "Archivo Black", "Arial Black", "Segoe UI Black", sans-serif;
   }
   html, body { margin: 0; padding: 0; width: 692px; height: 216px; overflow: hidden; background: transparent; }
-  body { font-family: var(--jp); color: var(--fg); }
+  body { font-family: var(--grot); color: var(--text); }
 
   #panel {
     position: relative; width: 692px; height: 216px; box-sizing: border-box;
-    padding: 34px 24px 16px 20px; background: var(--bg);
-    display: flex; flex-direction: row; align-items: center; gap: 24px;
+    padding: 36px 20px 16px 20px; background: var(--panel);
+    display: flex; flex-direction: row; align-items: flex-start; gap: 24px;
   }
 
-  /* 左上の見出しタグ */
+  /* 左上の傾いたタグ */
   #tag {
-    position: absolute; top: 0; left: 0; padding: 4px 10px;
-    background: var(--fg); color: var(--bg);
-    font-family: var(--cond); font-size: 15px; font-weight: 700; line-height: 1.2; letter-spacing: .14em;
+    position: absolute; top: 6px; left: 12px; z-index: 2; padding: 2px 10px;
+    background: var(--accent); color: var(--ink); border: 2px solid var(--ink);
+    box-shadow: 3px 3px 0 0 var(--line); transform: rotate(-2deg);
+    font-family: var(--black); font-size: 14px; line-height: 1.2; letter-spacing: .04em; white-space: nowrap;
   }
-  #tag.pb { animation: blink 1.2s steps(1) infinite; }
-  @keyframes blink { 50% { background: var(--bg); color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); } }
+  #tag.pb { background: var(--hot); animation: wobble 1.4s ease-in-out infinite; }
+  @keyframes wobble { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(-4deg) translateY(-1px); } }
 
   /* ジャケット 160 × 160 */
   #jacket-box {
     position: relative; width: 160px; height: 160px; flex: 0 0 160px; box-sizing: border-box;
-    border: 1px solid var(--fg); background: var(--bg); overflow: hidden;
+    border: 3px solid var(--line); background: var(--well); overflow: hidden;
   }
-  #jacket-box .cross { position: absolute; top: 0; left: 0; transition: opacity .35s ease; }
-  #jacket-box.ok .cross { opacity: 0; }
   #jacket { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .35s ease; }
   #jacket.ok { opacity: 1; }
 
-  /* 曲情報 */
-  #info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-  #info.swap { animation: swap .45s ease; }
-  @keyframes swap { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
-  .pack-row { display: flex; flex-direction: row; min-height: 24px; }
+  /* 曲情報（パネル右端まで使う） */
+  #info { flex: 1 1 auto; min-width: 0; height: 160px; display: flex; flex-direction: column; justify-content: space-between; }
+  #info.swap { animation: swap .4s cubic-bezier(.2, 1.6, .4, 1); }
+  @keyframes swap { from { opacity: 0; transform: translate(-8px, 4px); } to { opacity: 1; transform: none; } }
+  .top { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
   #pack {
-    flex: 0 1 auto; min-width: 0; padding: 2px 10px; border: 1px solid var(--fg);
-    font-size: 13px; font-weight: 500; line-height: 1.4;
+    max-width: 100%; box-sizing: border-box; padding: 1px 8px; border: 2px solid var(--line);
+    font-family: var(--jp); font-size: 13px; font-weight: 700; line-height: 1.4;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #pack:empty { visibility: hidden; }
-  #title { font-size: 30px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #artist { font-size: 18px; font-weight: 400; line-height: 1.4; min-height: 25px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .chart { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-top: 4px; min-height: 34px; }
-  .badge {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-width: 56px; height: 34px; box-sizing: border-box; padding: 0 12px;
-    border: 1px solid var(--fg); font-family: var(--cond); font-weight: 700; white-space: nowrap;
+  #title { width: 100%; font-family: var(--jp); font-size: 30px; font-weight: 900; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist { width: 100%; min-height: 25px; font-family: var(--jp); font-size: 18px; font-weight: 500; line-height: 1.4; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 下の段: ボタン数・難易度・レベル（非公式難易度）・自己ベスト */
+  .chart { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 34px; }
+  #mode {
+    display: inline-flex; align-items: center; height: 30px; box-sizing: border-box; padding: 0 10px;
+    background: var(--accent); color: var(--ink); border: 2px solid var(--ink); box-shadow: 3px 3px 0 0 var(--line);
+    font-family: var(--black); font-size: 16px; letter-spacing: .02em; white-space: nowrap;
   }
-  #mode { background: var(--fg); color: var(--bg); font-size: 20px; letter-spacing: .04em; }
-  #diff { background: transparent; color: var(--fg); font-size: 18px; letter-spacing: .08em; }
-  #level { margin-left: 8px; font-family: var(--cond); font-size: 32px; font-weight: 700; line-height: 1; letter-spacing: .02em; white-space: nowrap; }
+  #diff {
+    display: inline-flex; align-items: center; height: 30px; box-sizing: border-box; padding: 0 10px;
+    border: 2px solid var(--line); font-size: 15px; font-weight: 700; letter-spacing: .04em; white-space: nowrap;
+  }
+  #level { display: inline-flex; align-items: baseline; white-space: nowrap; }
+  #lv { font-family: var(--black); font-size: 26px; line-height: 1; letter-spacing: .01em; }
   /* 公式レベルの右に V-Archive 非公式難易度を括弧つきで */
-  #floor { margin-left: 6px; font-size: 24px; font-weight: 600; letter-spacing: .02em; }
+  #floor { margin-left: 6px; font-size: 18px; font-weight: 700; color: var(--sub); }
   #floor:empty { display: none; }
 
-  /* 自己ベスト: 下の段の右端。見出し（反転）と値を横に並べる */
+  /* 自己ベスト: 下の段の右端。見出し（白地）と値を横に並べ、色付きの影 */
   #best {
     margin-left: auto; flex: 0 0 auto; height: 34px; box-sizing: border-box;
     display: flex; flex-direction: row; align-items: stretch;
-    border: 1px solid var(--fg); white-space: nowrap;
+    border: 2px solid var(--line); background: var(--well); box-shadow: 4px 4px 0 0 var(--accent); white-space: nowrap;
   }
   #best .h {
-    display: flex; flex-direction: column; justify-content: center; padding: 0 8px;
-    background: var(--fg); color: var(--bg);
-    font-family: var(--cond); font-size: 13px; font-weight: 700; line-height: 1.1; letter-spacing: .1em;
+    display: flex; flex-direction: column; justify-content: center; padding: 0 7px;
+    background: var(--line); color: var(--ink);
+    font-size: 12px; font-weight: 700; line-height: 1.1; letter-spacing: .08em;
   }
-  #best-mark { font-size: 10px; letter-spacing: .06em; }
+  #best-mark { font-size: 9px; letter-spacing: .04em; }
   #best-mark:empty { display: none; }
-  #best .v {
-    display: flex; align-items: center; padding: 0 10px;
-    font-family: var(--cond); font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: .02em;
-  }
+  #best .v { display: flex; align-items: center; padding: 0 9px; font-size: 24px; font-weight: 700; line-height: 1; }
   body.no-best #best { display: none; }
+
+  /* 下の段が入りきらない譜面だけ、段階的に詰める（fitChart） */
+  .chart.tight { gap: 8px; }
+  .chart.tight #mode, .chart.tight #diff { padding: 0 7px; }
+  .chart.tight #diff { letter-spacing: .01em; }
+  .chart.tight #lv { font-size: 23px; }
+  .chart.tight #floor { margin-left: 4px; font-size: 15px; }
+  .chart.tight #best .h { padding: 0 5px; }
+  .chart.tight #best .v { padding: 0 6px; font-size: 21px; }
 
   /* 曲が未検出のとき */
   body.idle .chart > * { visibility: hidden; }
-  #title.idle { font-weight: 500; opacity: .55; }
+  #title.idle { font-weight: 700; color: var(--sub); }
 
-  #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; opacity: .6; display: none; }
+  #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; color: var(--sub); display: none; }
 </style>
 </head>
 <body class="idle">
   <div id="panel">
     <div id="tag">NOW PLAYING</div>
-    <div id="jacket-box">
-      <svg class="cross" aria-hidden="true" width="158" height="158" viewBox="0 0 158 158" fill="none" stroke="currentColor" stroke-width="1"><path d="M0 0L158 158"></path><path d="M158 0L0 158"></path></svg>
-      <img id="jacket" alt="">
-    </div>
+    <div id="jacket-box"><img id="jacket" alt=""></div>
     <div id="info">
-      <div class="pack-row"><span id="pack"></span></div>
-      <div id="title" class="idle">選曲中…</div>
-      <div id="artist"></div>
+      <div class="top">
+        <span id="pack"></span>
+        <div id="title" class="idle">選曲中…</div>
+        <div id="artist"></div>
+      </div>
       <div class="chart">
-        <span class="badge" id="mode"></span>
-        <span class="badge" id="diff"></span>
+        <span id="mode"></span>
+        <span id="diff"></span>
         <span id="level"><span id="lv"></span><span id="floor"></span></span>
         <span id="best"><span class="h"><span id="best-label">BEST</span><span id="best-mark"></span></span><span class="v" id="best-value"></span></span>
       </div>
@@ -130,17 +146,14 @@
 <script>
 (() => {
   const q = new URLSearchParams(location.search);
-  // レイアウトの tone と同じ配色
-  const TONES = {
-    mono:   { bg: "#111111", fg: "#F2F2F2" },
-    red:    { bg: "#111111", fg: "#FF4A3D" },
-    cobalt: { bg: "#ECEBE6", fg: "#1E3FD8" },
-  };
-  const tone = TONES[q.get("tone")] || TONES.mono;
+  // レイアウトの palette と同じ配色（NOW PLAYING パネルの色）。pop は 3 色使いで、このパネルは cyan
+  const LIME = "#C5F04A", PINK = "#FF8AD8", CYAN = "#6EE7F2";
+  const PALETTES = { pop: CYAN, lime: LIME, pink: PINK, cyan: CYAN };
   const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
+  const accent = hex(q.get("accent")) || PALETTES[q.get("palette")] || CYAN;
   const root = document.documentElement.style;
-  root.setProperty("--bg", hex(q.get("bg")) || tone.bg);
-  root.setProperty("--fg", hex(q.get("fg")) || tone.fg);
+  root.setProperty("--accent", accent);
+  root.setProperty("--hot", accent.toUpperCase() === PINK ? LIME : PINK);
 
   const opt = {
     best: q.get("best") !== "0",
@@ -152,7 +165,7 @@
 
   const DIFF_NAMES = { NM: "NORMAL", HD: "HARD", MX: "MAXIMUM", SC: "SC" };
   const $ = id => document.getElementById(id);
-  const title = $("title"), jacketImg = $("jacket"), jacketBox = $("jacket-box");
+  const title = $("title"), jacketImg = $("jacket");
   const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");
 
   let lastVersion = -1, lastKey = "", jacketId = null;
@@ -160,11 +173,11 @@
   function setJacket(songId) {
     if (songId === jacketId) return;
     jacketId = songId;
-    if (!opt.jacket || songId == null) { jacketImg.classList.remove("ok"); jacketBox.classList.remove("ok"); return; }
+    if (!opt.jacket || songId == null) { jacketImg.classList.remove("ok"); return; }
     const src = "/jacket/" + songId + ".jpg";
     const pre = new Image();
-    pre.onload = () => { if (jacketId === songId) { jacketImg.src = src; jacketImg.classList.add("ok"); jacketBox.classList.add("ok"); } };
-    pre.onerror = () => { if (jacketId === songId) { jacketImg.classList.remove("ok"); jacketBox.classList.remove("ok"); } };
+    pre.onload = () => { if (jacketId === songId) { jacketImg.src = src; jacketImg.classList.add("ok"); } };
+    pre.onerror = () => { if (jacketId === songId) jacketImg.classList.remove("ok"); };
     pre.src = src;
   }
 
@@ -176,6 +189,17 @@
       size -= 1;
       title.style.fontSize = size + "px";
     }
+  }
+
+  // 下の段がはみ出すときは、まず全体を詰め、それでも足りなければ MAX COMBO を MC に縮める
+  function fitChart() {
+    const row = document.querySelector(".chart"), mark = $("best-mark");
+    const over = () => row.scrollWidth > row.clientWidth + 1;
+    row.classList.remove("tight");
+    if (mark.textContent === "MC") mark.textContent = "MAX COMBO";
+    if (!over()) return;
+    row.classList.add("tight");
+    if (over() && mark.textContent) mark.textContent = "MC";
   }
 
   function setStatus(msg) {
@@ -205,11 +229,11 @@
     }
     document.body.classList.remove("idle");
 
-    // 見出しタグ: 通常は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD（点滅）
+    // タグ: 通常は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD（色が変わって揺れる）
     const r = st.result;
     const inResult = String(st.scene || "").startsWith("Result");
     const showResult = opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff;
-    $("tag").textContent = showResult ? (r.is_pb ? "NEW RECORD" : "RESULT") : "NOW PLAYING";
+    $("tag").textContent = showResult ? (r.is_pb ? "NEW RECORD!" : "RESULT") : "NOW PLAYING";
     $("tag").classList.toggle("pb", !!(showResult && r.is_pb));
 
     $("pack").textContent = s.dlc_name || s.dlc || "";
@@ -218,6 +242,7 @@
     $("artist").textContent = s.composer || "";
     $("mode").textContent = s.mode || "";
     $("diff").textContent = DIFF_NAMES[s.diff] || s.diff || "";
+
     // 公式レベル + 括弧つきの V-Archive 非公式難易度（無い譜面では括弧ごと出さない）
     $("lv").textContent = s.level != null ? "Lv. " + s.level : "";
     $("floor").textContent = s.floor_name ? "(" + s.floor_name + ")" : "";
@@ -239,6 +264,7 @@
     if (key !== lastKey) restart($("info"));
     lastKey = key;
     fitTitle();
+    fitChart();
   }
 
   async function tick() {
@@ -257,7 +283,7 @@
     }
   }
   // Web フォントの読み込み後にタイトル幅を測り直す
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (lastKey) fitTitle(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (lastKey) { fitTitle(); fitChart(); } });
   tick();
 })();
 </script>

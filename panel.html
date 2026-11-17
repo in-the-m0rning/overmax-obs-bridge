@@ -231,7 +231,8 @@
 
     // タグ: 通常は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD（色が変わって揺れる）
     const r = st.result;
-    const inResult = String(st.scene || "").startsWith("Result");
+    // 画面認識が一瞬 Unknown になっても、最後に認識した画面（display_scene）で判断する
+    const inResult = String(st.display_scene || st.scene || "").startsWith("Result");
     const showResult = opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff;
     $("tag").textContent = showResult ? (r.is_pb ? "NEW RECORD!" : "RESULT") : "NOW PLAYING";
     $("tag").classList.toggle("pb", !!(showResult && r.is_pb));

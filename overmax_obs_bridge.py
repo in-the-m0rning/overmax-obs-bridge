@@ -125,14 +125,25 @@ def resolve_endpoint(args: argparse.Namespace) -> Tuple[str, int, str]:
 # 共有状態
 # ─────────────────────────────────────────────────────────────────────────────
 
+CHART_KEYS = ("song_id", "mode", "diff")
+
+
+def chart_key(d: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
+    return tuple(d.get(k) for k in CHART_KEYS) if d else None
+
+
 class BridgeState:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.connected = False
         self.overmax_url: Optional[str] = None
         self.scene = "Unknown"
+        # 画面認識が一瞬 Unknown になっても表示が戻らないよう、最後に認識できた画面を覚えておく
+        self.display_scene = "Unknown"
         self.song: Optional[Dict[str, Any]] = None
         self.result: Optional[Dict[str, Any]] = None
+        # プレイ開始時点の自己ベスト（リザルトで NEW RECORD を判定する基準）
+        self.baseline: Optional[Dict[str, Any]] = None
         self.version = 0
         self.updated_ms = 0
 
@@ -146,17 +157,76 @@ class BridgeState:
                 self.connected, self.overmax_url = connected, url
                 self._touch()
 
+    def _baseline_from_song(self) -> Optional[Dict[str, Any]]:
+        if not self.song:
+            return None
+        return {"key": chart_key(self.song), "best_rate": self.song.get("best_rate"),
+                "best_known": bool(self.song.get("best_known"))}
+
     def set_scene(self, scene: str) -> None:
         with self._lock:
             if scene != self.scene:
                 self.scene = scene
-                if scene == "Gameplay":
-                    self.result = None  # 次のプレイが始まったら前回リザルトを消す
+                if scene != "Unknown":
+                    if scene == "Gameplay" and self.display_scene != "Gameplay":
+                        self.result = None  # 次のプレイが始まったら前回リザルトを消す
+                        self.baseline = self._baseline_from_song()
+                    self.display_scene = scene
                 self._touch()
 
     def in_result(self) -> bool:
         with self._lock:
-            return self.scene.startswith("Result")
+            return self.display_scene.startswith("Result")
+
+    def record_result(self, song_id: Any, mode: Any, diff: Any, rate: Optional[float],
+                      is_max_combo: bool, overmax_pb: Optional[bool]) -> Tuple[Dict[str, Any], str]:
+        """リザルトを記録し、NEW RECORD かどうかを決める。戻り値は (結果, 判定理由)。
+
+        Overmax の判定（is_pb）に加えて、プレイ開始時点の自己ベストと比べてブリッジ側でも判定する。
+        どちらかが更新と判断すれば NEW RECORD。同じリザルト画面の中では一度ついた NEW RECORD を消さない。
+        """
+        with self._lock:
+            key = (song_id, mode, diff)
+            prev = self.result if self.result and chart_key(self.result) == key else None
+            if self.baseline is None or self.baseline.get("key") != key:
+                # プレイ開始を見逃した場合は、今の楽曲情報（まだ更新前の自己ベスト）を基準にする
+                cur = self._baseline_from_song()
+                self.baseline = cur if cur and cur["key"] == key else {"key": key, "best_rate": None, "best_known": False}
+            base = self.baseline
+            local_pb: Optional[bool] = None
+            if base["best_known"] and isinstance(rate, (int, float)):
+                local_pb = rate > (base["best_rate"] or 0.0) + 1e-6
+            is_pb = bool(overmax_pb) or bool(local_pb) or bool(prev and prev.get("is_pb"))
+            if overmax_pb:
+                reason = "Overmax の判定"
+            elif local_pb:
+                b = base["best_rate"]
+                reason = f"前回ベスト {b:.2f}% から更新" if isinstance(b, (int, float)) else "初クリア"
+            elif prev and prev.get("is_pb"):
+                reason = "同じリザルト画面で更新済み"
+            elif local_pb is None and overmax_pb is None:
+                reason = "判定材料なし（プレイ前の自己ベスト不明）"
+            else:
+                reason = "更新なし"
+            result = {
+                "song_id": song_id, "mode": mode, "diff": diff,
+                "rate": round(rate, 2) if isinstance(rate, (int, float)) else None,
+                "is_max_combo": bool(is_max_combo) or bool(prev and prev.get("is_max_combo")
+                                                          and prev.get("rate") == rate),
+                "is_pb": is_pb,
+                "ts_ms": int(time.time() * 1000),
+            }
+            changed = {k: v for k, v in result.items() if k != "ts_ms"} != \
+                ({k: v for k, v in prev.items() if k != "ts_ms"} if prev else None)
+            self.result = result
+            # 自己ベストを更新したら、楽曲情報の BEST 欄も新しい値にする
+            if is_pb and self.song and chart_key(self.song) == key and isinstance(rate, (int, float)):
+                best = self.song.get("best_rate")
+                if best is None or rate > best:
+                    self.song = dict(self.song, best_rate=round(rate, 2), is_max_combo=bool(is_max_combo))
+            if changed:
+                self._touch()
+            return dict(result), reason
 
     def current_song(self) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -187,6 +257,7 @@ class BridgeState:
                 "connected": self.connected,
                 "overmax_url": self.overmax_url,
                 "scene": self.scene,
+                "display_scene": self.display_scene,
                 "song": dict(self.song) if self.song else None,
                 "result": dict(self.result) if self.result else None,
                 "version": self.version,
@@ -198,6 +269,29 @@ class BridgeState:
 # Overmax クライアント（SSE 受信 + RPC）
 # ─────────────────────────────────────────────────────────────────────────────
 
+class EventLog:
+    """Overmax から届いたイベントを 1 行ずつ記録する（表示がおかしいときの原因調査用）"""
+
+    def __init__(self, path: Path, max_bytes: int = 1_000_000) -> None:
+        self.path = path
+        self.max_bytes = max_bytes
+
+    def write(self, env: Dict[str, Any], state: "BridgeState") -> None:
+        line = json.dumps({
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "type": env.get("type"),
+            "payload": env.get("payload"),
+            "bridge_scene": state.snapshot()["display_scene"],
+        }, ensure_ascii=False)
+        try:
+            if self.path.exists() and self.path.stat().st_size > self.max_bytes:
+                os.replace(self.path, self.path.with_name(self.path.name + ".1"))
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+
 class OvermaxClient:
     def __init__(self, args: argparse.Namespace, state: BridgeState) -> None:
         self.args = args
@@ -206,6 +300,9 @@ class OvermaxClient:
         self._rpc_id = 0
         self._song_cache: Dict[int, Dict[str, Any]] = {}
         self._dlc_names: Dict[str, str] = {}
+        self._last_song_log: Optional[Tuple[Any, ...]] = None
+        self._last_result_log: Optional[Tuple[Any, ...]] = None
+        self.event_log: Optional[EventLog] = None
 
     def rpc(self, method: str, params: Optional[list] = None) -> Optional[Any]:
         self._rpc_id += 1
@@ -268,24 +365,48 @@ class OvermaxClient:
     def _keep_previous_best(self, song: Dict[str, Any]) -> None:
         """リザルト画面で読んだ rate は「今回の結果」なので、自己ベスト欄には入れない"""
         cur = self.state.current_song()
-        same = cur is not None and all(cur.get(k) == song.get(k) for k in ("song_id", "mode", "diff"))
+        same = chart_key(cur) == chart_key(song)
         song["best_rate"] = cur.get("best_rate") if same else None
         song["is_max_combo"] = bool(cur.get("is_max_combo")) if same else False
+        song["best_known"] = bool(cur.get("best_known")) if same else False
+
+    def _record_result(self, ctx: Dict[str, Any], overmax_pb: Optional[bool]) -> None:
+        rate = ctx.get("rate")
+        if not isinstance(rate, (int, float)) or rate <= 0:
+            return  # リザルト画面で Rate を読み取れていないフレーム
+        result, reason = self.state.record_result(
+            ctx.get("song_id"), ctx.get("mode"), ctx.get("diff"), rate,
+            bool(ctx.get("is_max_combo")), overmax_pb)
+        key = (result["rate"], result["is_max_combo"], result["is_pb"])
+        if key != self._last_result_log:
+            self._last_result_log = key
+            log(f"リザルト: {result['rate']:.2f}%"
+                f"{' MAX COMBO' if result['is_max_combo'] else ''}"
+                f"{' → NEW RECORD' if result['is_pb'] else ''}（{reason}）")
 
     def _apply_context(self, ctx: Dict[str, Any], announce: bool) -> None:
         song = self.build_song(ctx)
         if not song:
             return
-        if self.state.in_result():
+        in_result = self.state.in_result()
+        if in_result:
             self._keep_previous_best(song)
+        else:
+            song["best_known"] = True  # 選曲画面で読み取った値（0.00% は未プレイと分かっている）
         self.state.set_song(song)
-        if announce:
+        if announce and chart_key(song) != self._last_song_log:
+            self._last_song_log = chart_key(song)
             log(f"楽曲: {song['title']} [{song['mode']} {song['diff']}"
                 f"{' Lv.' + str(song['level']) if song['level'] is not None else ''}]")
+        if in_result:
+            # リザルト画面で認識した Rate は今回の結果。play_verified が届かなくても RESULT を表示できるようにする
+            self._record_result(ctx, None)
 
     def handle_event(self, env: Dict[str, Any]) -> None:
         etype = env.get("type")
         payload = env.get("payload") or {}
+        if self.event_log:
+            self.event_log.write(env, self.state)
 
         if etype == "state_snapshot":
             self.state.set_scene(str(payload.get("scene") or "Unknown"))
@@ -306,23 +427,9 @@ class OvermaxClient:
                 return
             song = self.build_song(payload)
             if song:
-                if not payload.get("is_pb"):
-                    self._keep_previous_best(song)
+                self._keep_previous_best(song)
                 self.state.set_song(song)
-            rate = payload.get("rate")
-            result = {
-                "song_id": payload.get("song_id"),
-                "mode": payload.get("mode"),
-                "diff": payload.get("diff"),
-                "rate": round(rate, 2) if isinstance(rate, (int, float)) else None,
-                "is_max_combo": bool(payload.get("is_max_combo")),
-                "is_pb": bool(payload.get("is_pb")),
-                "ts_ms": env.get("ts_ms") or int(time.time() * 1000),
-            }
-            self.state.set_result(result)
-            log(f"リザルト: {result['rate']}%"
-                f"{' MAX COMBO' if result['is_max_combo'] else ''}"
-                f"{' NEW RECORD' if result['is_pb'] else ''}")
+            self._record_result(payload, bool(payload.get("is_pb")))
 
     @staticmethod
     def iter_sse(resp) -> Iterator[Dict[str, Any]]:
@@ -635,6 +742,8 @@ def main() -> int:
                     help="ジャケット画像をネットから取得しない（jackets/ と jacket_cache/ にある画像だけ使う）")
     ap.add_argument("--jacket-url", default=DEFAULT_JACKET_URL,
                     help="ジャケット画像の取得元 URL（{song_id} が曲 ID に置き換わる）")
+    ap.add_argument("--no-event-log", action="store_true",
+                    help="受信したイベントを bridge_events.log に記録しない")
     args = ap.parse_args()
 
     state = BridgeState()
@@ -651,6 +760,8 @@ def main() -> int:
     httpd.daemon_threads = True
 
     client = OvermaxClient(args, state)
+    if not args.no_event_log:
+        client.event_log = EventLog(SCRIPT_DIR / "bridge_events.log")
     threading.Thread(target=client.run_forever, args=(stop,), daemon=True).start()
     out_dir = None if args.no_text else Path(args.text_dir)
     if out_dir is not None:

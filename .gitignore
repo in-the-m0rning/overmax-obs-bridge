@@ -4,3 +4,4 @@ jacket_cache/
 __pycache__/
 *.pyc
 *.tmp
+bridge_events.log*

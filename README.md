@@ -76,6 +76,18 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 
 `now_playing.txt`、`title.txt`、`composer.txt`、`chart.txt`、`level.txt`、`floor.txt`、`best_rate.txt`、`dlc.txt`、`result.txt`、`scene.txt`、`jacket.jpg`
 
+## NEW RECORD の判定
+
+リザルト画面で次のどれかに当てはまると NEW RECORD と表示します。
+
+- Overmax が自己ベスト更新（`is_pb`）と判定した
+- 今回の RATE が、プレイ開始時点（選曲画面で読み取った）の自己ベストより高い（未プレイ譜面の初クリアを含む）
+- 同じリザルト画面の中で一度 NEW RECORD になった
+
+リザルト画面の Rate は `song_detected` からも受け取るので、`play_verified` が届かなくても RESULT を表示します。画面認識が一瞬 Unknown になっても、最後に認識した画面（`display_scene`）で表示を続けます。ブリッジの画面には判定理由（例: `前回ベスト 99.12% から更新`）が出ます。
+
+表示がおかしいときは、ブリッジと同じフォルダの `bridge_events.log` に Overmax から届いたイベントが記録されているので、原因の確認に使えます。
+
 ## ジャケット画像
 
 - V-Archive（`https://v-archive.net/s3/images/jackets/{song_id}.jpg`）から曲ごとに 1 回だけ取得し、`jacket_cache/` に保存します。
@@ -93,6 +105,7 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | `--no-text` | テキスト・画像ファイルを出力しない |
 | `--no-jacket-download` | ジャケットをネットから取得しない |
 | `--jacket-url URL` | ジャケットの取得元（`{song_id}` が曲 ID に置き換わる） |
+| `--no-event-log` | 受信したイベントを `bridge_events.log` に記録しない |
 
 ## HTTP エンドポイント
 

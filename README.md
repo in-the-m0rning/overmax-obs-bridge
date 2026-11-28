@@ -46,7 +46,8 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 - 見出しタグは通常 NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD!（色が変わって揺れる）になります
 - 下の段が入りきらない譜面では、余白と文字を自動で少し詰めます
 - レイアウトの BEST / DJ POWER 欄は使わず、その場所を曲名の表示に回しています（DJ POWER は Overmax から取得できないため）
-- 曲を選ぶ前は「選曲中…」と表示します。収録パック名は Overmax が保存している `cache/dlcs.json` から読み込みます
+- 曲を選ぶ前は「選曲中…」と表示します
+- 収録パック名は省略せずに表示します（例: `VE5` → `V EXTENSION 5`、`TQ` → `TECHNIKA TUNE & Q`）。名前はブリッジに入っている対応表から決めます。対応表に無い新しいパックは Overmax の `cache/dlcs.json` の名前を使い（ポータブル版の Overmax では `--overmax-dir` の指定が必要）、それも見つからなければ DLC コードを表示します
 
 | パラメータ | 内容 |
 | --- | --- |
@@ -82,19 +83,16 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 
 | 区分 | 色 |
 | --- | --- |
-| ボタン数 | 4B ミント／5B 青／6B 橙／8B 藍 |
-| 難易度 | NORMAL 黄／HARD 橙／MAXIMUM 赤／SC 紫 |
-| 基本収録（RESPECT, RESPECT/V, CLEAR PASS） | 白 |
-| PORTABLE 1〜3 | 水色 |
-| 旧作（TRILOGY, CLAZZIQUAI, BLACK SQUARE, EMOTIONAL S., TECHNIKA 1〜3, TECHNIKA T & Q） | 橙 |
-| V EXTENSION | ライム |
-| V LIBERTY | ピンク |
-| TRIBUTE・64514 | 薄紫 |
-| コラボ（上のどれにも当たらない DLC） | 黄 |
+| ボタン数 | 4B・5B・6B・8B ごとの色 |
+| 難易度 | NORMAL・HARD・MAXIMUM・SC ごとの色 |
+| 収録DLC（DJMAX のパック） | パックごとに、選曲画面でジャケットの右にある帯と同じ色（[Overmax の実測値](https://github.com/orphera/overmax/blob/main/docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md)） |
+| 収録DLC（コラボ、TRIBUTE・64514） | ゲームでは共通の色（コラボは灰色、TRIBUTE・64514 はベージュ）なので、パックごとに色を決めています |
+| 収録DLC（上のどれでもない新しいパック） | 灰色 |
 
-- 色を変えるときは、`colors.css` 先頭の `:root` の値を書き換えて保存し、OBS でソースを右クリック →「更新」します（ブリッジの再起動は不要）
-- V EXTENSION・V LIBERTY・PORTABLE・TRIBUTE / 64514 は DLC コードの先頭で判定するので、今後出るパックも自動でシリーズの色になります
-- パックごとに色を変えたいときは、`colors.css` の末尾に `[data-dlc="BA"] { --c: #3FB6FF; }` のように追加します。DLC コードは `http://127.0.0.1:30250/state.json` の `dlc` で確認できます
+実際の色の値は `colors.css` に書いてあります。
+
+- 色を変えるときは、`colors.css` の値を書き換えて保存し、OBS でソースを右クリック →「更新」します（ブリッジの再起動は不要）
+- 収録DLC の色は、`colors.css` に `[data-dlc="VE5"] { --c: #FA9B08; }  /* V EXTENSION 5 */` のように 1 パック 1 行で並んでいます。新しいパックに色をつけるときも、同じ形で 1 行追加します。DLC コードは `http://127.0.0.1:30250/state.json` の `dlc` で確認できます
 
 ## 出力ファイル（`obs_text/`）
 

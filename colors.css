@@ -2,7 +2,7 @@
   色分けの設定（overlay.html と panel.html で共通。ブリッジが /colors.css として配信）
 
   ボタン数・難易度・収録DLC のバッジの色を決めます。
-  下の :root の色を書き換えて保存し、OBS でソースを右クリック→「更新」すると反映されます。
+  色を書き換えて保存し、OBS でソースを右クリック→「更新」すると反映されます。
   文字の色（黒か白）は、地の色の明るさに合わせて自動で切り替わります。
 
   仕組み: HTML 側は data-mode="8B"・data-diff="MX"・data-dlc="VE3" のように値だけをつけ、
@@ -11,27 +11,18 @@
 
 :root {
   /* ボタン数 */
-  --mode-4b: #4ED3BE;   /* ミント */
-  --mode-5b: #4AA8F0;   /* 青 */
-  --mode-6b: #F59E3B;   /* 橙 */
-  --mode-8b: #6B6BF0;   /* 藍 */
+  --mode-4b: #29db71;
+  --mode-5b: #40c0e6;
+  --mode-6b: #F59E3B;
+  --mode-8b: #6B6BF0;
   --mode-other: #888888;
 
   /* 難易度 */
-  --diff-nm: #F2C12E;   /* NORMAL */
-  --diff-hd: #FF8C1A;   /* HARD */
-  --diff-mx: #FF3B5C;   /* MAXIMUM */
-  --diff-sc: #B04DFF;   /* SC */
+  --diff-nm: #f4bb00;   /* NORMAL */
+  --diff-hd: #f45c00;   /* HARD */
+  --diff-mx: #f30052;   /* MAXIMUM */
+  --diff-sc: #3d67ff;   /* SC */
   --diff-other: #888888;
-
-  /* 収録DLC（シリーズごと） */
-  --dlc-base: #F4F4F0;      /* 基本収録: RESPECT, RESPECT/V, CLEAR PASS */
-  --dlc-portable: #4FC3F7;  /* PORTABLE 1〜3 */
-  --dlc-classic: #FFB74D;   /* 旧作: TRILOGY, CLAZZIQUAI, BLACK SQUARE, EMOTIONAL S., TECHNIKA 1〜3, TECHNIKA T & Q */
-  --dlc-ve: #C5F04A;        /* V EXTENSION 1〜 */
-  --dlc-vl: #FF8AD8;        /* V LIBERTY 1〜 */
-  --dlc-tribute: #B39DDB;   /* TRIBUTE Vol.1〜, 64514 Part.1〜 */
-  --dlc-collab: #FFE066;    /* コラボ（下のどれにも当たらない DLC はすべてこの色） */
 }
 
 /* ── ボタン数 ───────────────────────────── */
@@ -48,27 +39,60 @@
 [data-diff="MX"] { --c: var(--diff-mx); }
 [data-diff="SC"] { --c: var(--diff-sc); }
 
-/* ── 収録DLC（値は V-Archive の DLC コード） ─────── */
-[data-dlc] { --c: var(--dlc-collab); }
+/* ── 収録DLC（パックごと。値は V-Archive の DLC コード） ───────
+   DLC コードは http://127.0.0.1:30250/state.json の "dlc" で確認できます。 */
 
-[data-dlc="R"], [data-dlc="RV"], [data-dlc="CP"] { --c: var(--dlc-base); }
+/* 下のどれにも当たらないパック（新しい DLC など）。ゲームのコラボの帯と同じ灰色 */
+[data-dlc] { --c: #BFBFC0; }
 
-/* P1, P2, P3 …（PLI も P で始まるので、TRIBUTE の規則をこの後に書く） */
-[data-dlc^="P"] { --c: var(--dlc-portable); }
+/* DJMAX のパック: 選曲画面でジャケットの右にある帯の色（Overmax の実測値）
+   https://github.com/orphera/overmax/blob/main/docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md */
+[data-dlc="R"]    { --c: #FDD24F; }  /* RESPECT */
+[data-dlc="RV"]   { --c: #FDD24F; }  /* RESPECT V（ゲームでも RESPECT と同じ色） */
+[data-dlc="CP"]   { --c: #F8B40F; }  /* CLEAR PASS */
+[data-dlc="P1"]   { --c: #28DBF9; }  /* PORTABLE 1 */
+[data-dlc="P2"]   { --c: #FC4F7F; }  /* PORTABLE 2 */
+[data-dlc="P3"]   { --c: #DC8716; }  /* PORTABLE 3 */
+[data-dlc="TR"]   { --c: #7481FC; }  /* TRILOGY */
+[data-dlc="CE"]   { --c: #FEFDF2; }  /* CLAZZIQUAI EDITION */
+[data-dlc="BS"]   { --c: #E00406; }  /* BLACK SQUARE */
+[data-dlc="ES"]   { --c: #38D93A; }  /* EMOTIONAL SENSE */
+[data-dlc="T1"]   { --c: #E223C7; }  /* TECHNIKA 1 */
+[data-dlc="T2"]   { --c: #C75315; }  /* TECHNIKA 2 */
+[data-dlc="T3"]   { --c: #598AF0; }  /* TECHNIKA 3 */
+[data-dlc="TQ"]   { --c: #18D22E; }  /* TECHNIKA TUNE & Q */
+[data-dlc="VE"]   { --c: #FB7F41; }  /* V EXTENSION */
+[data-dlc="VE2"]  { --c: #EC8D61; }  /* V EXTENSION 2 */
+[data-dlc="VE3"]  { --c: #9E51F6; }  /* V EXTENSION 3 */
+[data-dlc="VE4"]  { --c: #E30617; }  /* V EXTENSION 4 */
+[data-dlc="VE5"]  { --c: #FA9B08; }  /* V EXTENSION 5 */
+[data-dlc="VL"]   { --c: #4CF6F9; }  /* V LIBERTY */
+[data-dlc="VL2"]  { --c: #9DF744; }  /* V LIBERTY 2 */
+[data-dlc="VL3"]  { --c: #EF6F7C; }  /* V LIBERTY 3 */
+[data-dlc="VL4"]  { --c: #D3C395; }  /* V LIBERTY 4 */
+[data-dlc="VL5"]  { --c: #FDFDFC; }  /* V LIBERTY 5 */
 
-[data-dlc="TR"], [data-dlc="CE"], [data-dlc="BS"], [data-dlc="ES"],
-[data-dlc="T1"], [data-dlc="T2"], [data-dlc="T3"], [data-dlc="TQ"] { --c: var(--dlc-classic); }
+/* コラボ: ゲームでは全部同じ灰色なので、パックごとに選んだ色 */
+[data-dlc="GC"]   { --c: #51edfd; }  /* GROOVE COASTER */
+[data-dlc="GG"]   { --c: #d73e0e; }  /* GUILTY GEAR */
+[data-dlc="CY"]   { --c: #ed1538; }  /* CYTUS */
+[data-dlc="DM"]   { --c: #98e4d7; }  /* DEEMO */
+[data-dlc="CHU"]  { --c: #fed600; }  /* CHUNITHM */
+[data-dlc="GF"]   { --c: #feb526; }  /* GIRLS' FRONTLINE */
+[data-dlc="ESTI"] { --c: #e9d19b; }  /* ESTIMATE */
+[data-dlc="NXN"]  { --c: #c3cc00; }  /* NEXON */
+[data-dlc="MD"]   { --c: #fe3db3; }  /* MUSE DASH */
+[data-dlc="EZ2"]  { --c: #00ecff; }  /* EZ2ON */
+[data-dlc="MAP"]  { --c: #fe743d; }  /* MAPLESTORY */
+[data-dlc="FAL"]  { --c: #a4fa71; }  /* FALCOM */
+[data-dlc="TEK"]  { --c: #f4f4f4; }  /* TEKKEN */
+[data-dlc="BA"]   { --c: #00d0fe; }  /* BLUE ARCHIVE */
+[data-dlc="ARC"]  { --c: #ffffff; }  /* ARCAEA */
+[data-dlc="OGK"]  { --c: #7efe42; }  /* O.N.G.E.K.I */
+[data-dlc="DNF"]  { --c: #fe743d; }  /* DUNGEON & FIGHTER */
 
-/* VE, VE2 … / VL, VL2 …（今後のパックも自動でこの色になる） */
-[data-dlc^="VE"] { --c: var(--dlc-ve); }
-[data-dlc^="VL"] { --c: var(--dlc-vl); }
-
-/* PLI1, PLI2 …（TRIBUTE Vol.x と 64514 Part.x） */
-[data-dlc^="PLI"] { --c: var(--dlc-tribute); }
-
-/* ── パックごとに色を変えたいときは、ここに追加 ──
-   DLC コードは http://127.0.0.1:30250/state.json の "dlc" で確認できます。
-   例:
-   [data-dlc="BA"]  { --c: #3FB6FF; }
-   [data-dlc="ARC"] { --c: #8E7CC3; }
-*/
+/* TRIBUTE・64514: ゲームでは全部同じベージュ（#DAD6B2）なので、パックごとに選んだ色 */
+[data-dlc="PLI1"] { --c: #dbd7ae; }  /* TRIBUTE Vol.1 */
+[data-dlc="PLI3"] { --c: #eb6fb5; }  /* TRIBUTE Vol.2 */
+[data-dlc="PLI2"] { --c: #2269f7; }  /* 64514 Part.1 */
+[data-dlc="PLI4"] { --c: #2269f7; }  /* 64514 Part.2 */

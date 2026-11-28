@@ -50,6 +50,25 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 # Windows のシステムプロキシ設定に localhost 通信が巻き込まれないよう、プロキシを無効化
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
+# 収録DLC の表示名（V-Archive の DLC コード → 省略しない正式名）。
+# Overmax の cache/dlcs.json はポータブル版だと見つからないことがあり、名前も一部が省略形（EMOTIONAL S. など）なので、
+# ここにあるパックはこの名前を優先する。ここに無い新しいパックは dlcs.json の名前、それも無ければコードを表示する
+DLC_FULL_NAMES = {
+    "R": "RESPECT", "RV": "RESPECT V", "CP": "CLEAR PASS",
+    "P1": "PORTABLE 1", "P2": "PORTABLE 2", "P3": "PORTABLE 3",
+    "TR": "TRILOGY", "CE": "CLAZZIQUAI EDITION", "BS": "BLACK SQUARE", "ES": "EMOTIONAL SENSE",
+    "T1": "TECHNIKA 1", "T2": "TECHNIKA 2", "T3": "TECHNIKA 3", "TQ": "TECHNIKA TUNE & Q",
+    "VE": "V EXTENSION", "VE2": "V EXTENSION 2", "VE3": "V EXTENSION 3",
+    "VE4": "V EXTENSION 4", "VE5": "V EXTENSION 5",
+    "VL": "V LIBERTY", "VL2": "V LIBERTY 2", "VL3": "V LIBERTY 3",
+    "VL4": "V LIBERTY 4", "VL5": "V LIBERTY 5",
+    "PLI1": "TRIBUTE Vol.1", "PLI2": "64514 Part.1", "PLI3": "TRIBUTE Vol.2", "PLI4": "64514 Part.2",
+    "GC": "GROOVE COASTER", "GG": "GUILTY GEAR", "CY": "CYTUS", "DM": "DEEMO",
+    "CHU": "CHUNITHM", "GF": "GIRLS' FRONTLINE", "ESTI": "ESTIMATE", "NXN": "NEXON",
+    "MD": "MUSE DASH", "EZ2": "EZ2ON", "MAP": "MAPLESTORY", "FAL": "FALCOM", "TEK": "TEKKEN",
+    "BA": "BLUE ARCHIVE", "ARC": "ARCAEA", "OGK": "O.N.G.E.K.I", "DNF": "DUNGEON & FIGHTER",
+}
+
 
 def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
@@ -347,12 +366,13 @@ class OvermaxClient:
                 floor_name = floor_name or p.get("floor_name")
                 break
         rate = ctx.get("rate")
+        dlc = str(info.get("dlc") or "") or None
         return {
             "song_id": song_id,
             "title": ctx.get("title") or info.get("title") or f"Song #{song_id}",
             "composer": info.get("composer"),
-            "dlc": info.get("dlc"),
-            "dlc_name": self._dlc_names.get(str(info.get("dlc") or "")) or info.get("dlc"),
+            "dlc": dlc,
+            "dlc_name": (DLC_FULL_NAMES.get(dlc) or self._dlc_names.get(dlc) or dlc) if dlc else None,
             "mode": mode,
             "diff": diff,
             "level": level,

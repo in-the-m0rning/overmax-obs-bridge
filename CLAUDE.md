@@ -1,0 +1,82 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 概要
+
+Overmax（DJMAX RESPECT V の画面認識ツール）のローカル IPC を受信し、OBS 向けに HTML・JSON・テキスト・画像として再配信するブリッジ。Overmax の SSE 応答には CORS ヘッダーが無く OBS ブラウザソースから直接読めないため、同一オリジンで配信し直すのが存在理由。
+
+```text
+Overmax (127.0.0.1:30110, SSE GET /events + JSON-RPC POST /rpc)
+  → overmax_obs_bridge.py (127.0.0.1:30250)
+  → OBS（ブラウザソース / テキスト(GDI+) / 画像ソース）
+```
+
+- Python 3.8 以降・標準ライブラリのみ（`from __future__ import annotations` で 3.8 互換を保つ。外部パッケージは追加しない）
+- ビルド・lint・自動テストは無い。コメント・ログ・UI 文言はすべて日本語
+
+## コマンド
+
+```sh
+py -3 overmax_obs_bridge.py                 # 起動（start_bridge.bat も同じ。py が無ければ python）
+py -3 overmax_obs_bridge.py --overmax-port 30110 --no-jacket-download --no-text
+py -3 -m py_compile overmax_obs_bridge.py   # 構文チェック（テストの代わり）
+curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
+```
+
+- `overlay.html` / `panel.html` / `colors.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
+- 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
+
+## アーキテクチャ（`overmax_obs_bridge.py`）
+
+スレッド 4 本が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
+
+| スレッド | 役割 |
+| --- | --- |
+| `OvermaxClient.run_forever` | SSE を受信して `handle_event` で状態を更新。30 秒無音（Overmax は 15 秒ごとに ping）か切断で 2 秒後に再接続し、接続先も毎回解決し直す |
+| `text_writer_loop` | 0.2 秒ごとに `version` を見て、変わった `obs_text/*.txt` だけを書き換える |
+| `jacket_file_loop` | 曲が変わったら `obs_text/jacket.jpg` を差し替える |
+| メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
+
+- **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
+- **接続先の解決**: `endpoint_candidates()` が `--overmax-dir`、`OVERMAX_DATA_DIR`、`%LOCALAPPDATA%\Overmax`、スクリプトのフォルダ、カレントの `cache/ipc_endpoint.json` を候補にし、更新日時が一番新しいものを使う。DLC 名（`cache/dlcs.json`）も同じ候補から読む
+- **楽曲情報**: SSE の context（`song_id`/`mode`/`diff`/`rate` など）に RPC `get_song_info` の結果（曲名・作曲者・dlc・`patterns[]` の level と `floor_name`）を `build_song` で合わせる。RPC 結果は song_id ごとにキャッシュ。Overmax は RPC エラーを HTTP 500 + JSON で返す
+- **譜面の同一性**は `(song_id, mode, diff)`（`chart_key`）。別の譜面に移るとリザルトを消す
+
+### 画面とリザルト判定（壊しやすいところ）
+
+- `scene` は Overmax の生の値、`display_scene` は最後に認識できた Unknown 以外の画面。リザルト中かどうかは常に `display_scene.startswith("Result")` で判断する（認識が一瞬 Unknown になっても表示を保つため）。Python と HTML の両方で同じ条件を使っている
+- `Gameplay` に入った時点で前回のリザルトを消し、そのときの自己ベストを `baseline` として保存する
+- リザルト画面で届く `rate` は**今回の結果**で、自己ベストではない。`_keep_previous_best` で BEST 欄を前の値のまま保つ。選曲画面で読んだ値には `best_known=True` をつける（0% は未プレイと分かっている）
+- `play_verified` は選曲画面でも届くので、リザルト画面のものだけを結果として扱う。`song_detected`/`context_updated` の rate もリザルト画面では結果として記録する（`play_verified` が来なくても RESULT を出すため）
+- NEW RECORD は次のどれかで成立する（`record_result`）: Overmax の `is_pb`、`baseline` より高い rate、同じリザルト画面で一度成立済み。更新したら `song.best_rate` も書き換える。判定理由はコンソールに出る
+
+### ジャケット（`JacketStore`）
+
+`jackets/{id}.jpg`（手動で置く差し替え）→ `jacket_cache/` → V-Archive からダウンロード の順に探す。取得に失敗した曲は 600 秒再試行しない。中身はマジックバイトで画像か確認する。
+
+- localhost 向けの `OPENER` はプロキシを無効にしている（Windows のシステムプロキシ対策）が、ジャケット取得はシステムのプロキシ設定に従う。この 2 つを混ぜない
+- OBS の画像ソースは更新日時（秒単位）の変化で再読み込みするため、`jacket.jpg` の mtime を必ず 1 秒以上進める。画像が無い曲では `jacket.jpg` を削除する
+
+### ファイル書き込み
+
+`atomic_write` / `atomic_write_bytes` は一時ファイル + `os.replace` で書き、失敗したら最大 5 回やり直す（OBS がファイルを開いていると Windows で置換に失敗するため）。出力ファイルは必ずこの関数で書く。
+
+## フロントエンド（`overlay.html` / `panel.html`）
+
+- フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
+- 2 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。片方を変えたらもう片方も合わせる
+- **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色やシリーズ分けを JS に書かないこと。DLC はシリーズごとの色で、`[data-dlc^="VE"]` のように前方一致で判定し、どれにも当たらなければコラボの色になる（`^="P"` の後に `^="PLI"` を書くなど、規則の順番に意味がある）
+- `colors=0` の意味は 2 つの HTML で違う。panel は属性をつけず、変更前の見た目（アクセント色 1 色＋枠線）に戻る。overlay はボタン数と DLC だけを灰色に戻し、難易度は変更前と同じく色分けする
+- `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰め、それでも入らなければ `MAX COMBO` を `MC` に縮める
+- 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
+- 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない
+
+## 新しい項目を追加するとき
+
+楽曲の項目は `build_song` → `/state.json` → 各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら README の表も更新する。
+
+## その他
+
+- `.gitattributes`: `*.bat` は CRLF、それ以外（py/html/md）は LF
+- `obs_text/`・`jacket_cache/`・`bridge_events.log*` は実行時に作られるもので、`.gitignore` 済み

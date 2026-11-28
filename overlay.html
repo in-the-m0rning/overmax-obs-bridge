@@ -13,13 +13,17 @@
     compact=1         1 行のコンパクト表示
     best=0            自己ベスト行を隠す
     floor=0           V-Archive 非公式難易度を隠す
+    dlc=0             収録DLC を隠す
+    colors=0          ボタン数・収録DLC を色分けしない（難易度の色分けは残る）
     result=0          リザルト画面での結果表示をしない
     align=right       右寄せ（画面右側に置く場合。ジャケットも右側になります）
     scenes=Freestyle,Gameplay   指定したシーンのときだけ表示（既定: 常に表示）
     debug=1           未接続・未検出のときも状態メッセージを表示
 
-  色やサイズは下の :root の変数を書き換えてください（保存後、OBS でソースを右クリック→「更新」）。
+  サイズや文字の色は下の :root の変数を書き換えてください（保存後、OBS でソースを右クリック→「更新」）。
+  ボタン数・難易度・収録DLC の色は colors.css で変更できます（panel.html と共通）。
 -->
+<link rel="stylesheet" href="/colors.css">
 <style>
   :root {
     --width: 640px;
@@ -32,10 +36,6 @@
     --text: #ffffff;
     --text-dim: rgba(255, 255, 255, 0.72);
     --badge-bg: rgba(255, 255, 255, 0.12);
-    --nm: #f2c12e;
-    --hd: #ff8c1a;
-    --mx: #ff3b5c;
-    --sc: #b04dff;
     --best: #7fe3ff;
     --pb: #ffd84a;
     --font: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
@@ -84,7 +84,11 @@
     padding: 2px 8px; border-radius: 5px; background: var(--badge-bg); line-height: 1.35;
     white-space: nowrap;
   }
-  .badge.diff { background: var(--accent, #888); color: #111; text-shadow: none; }
+  /* 色分け: colors.css が data-* 属性から --c を決める。文字色は JS（ink）が黒か白にする */
+  .badge[data-mode], .badge[data-diff], .badge[data-dlc] { background: var(--c, #888); color: #111; text-shadow: none; }
+  /* 収録DLC: 行に入りきらないときは、このバッジだけ縮めて省略記号 */
+  #dlc { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #dlc:empty, body.compact #dlc { display: none; }
   .level { font-size: 18px; font-weight: 700; white-space: nowrap; }
   .floor { font-size: 15px; color: var(--text-dim); white-space: nowrap; }
 
@@ -140,6 +144,7 @@
         <span class="badge diff" id="diff"></span>
         <span class="level" id="level"></span>
         <span class="floor" id="floor"></span>
+        <span class="badge" id="dlc"></span>
       </div>
       <div id="title"></div>
       <div id="composer"></div>
@@ -157,6 +162,8 @@
     compact: q.get("compact") === "1",
     best: q.get("best") !== "0",
     floor: q.get("floor") !== "0",
+    dlc: q.get("dlc") !== "0",
+    colors: q.get("colors") !== "0",
     result: q.get("result") !== "0",
     right: q.get("align") === "right",
     debug: q.get("debug") === "1",
@@ -170,8 +177,6 @@
 
   const $ = id => document.getElementById(id);
   const card = $("card"), statusEl = $("status"), jacketImg = $("jacket");
-  const css = getComputedStyle(document.documentElement);
-  const diffColor = d => css.getPropertyValue("--" + String(d || "").toLowerCase()).trim() || "#888";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "");
 
@@ -200,6 +205,21 @@
     }
   }
 
+  // 地の色の明るさから、黒と白のうちコントラストが高い方を文字色にする（panel.html と同じ処理）
+  function ink(el) {
+    const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+    if (!m || m.length < 3) return;
+    const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const l = 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
+    el.style.color = (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111" : "#fff";
+  }
+
+  // data-mode などに値をつけ、colors.css の色で塗る。on が false なら色分けしない（灰色のバッジ）
+  function paint(el, key, value, on = opt.colors) {
+    if (on && value) { el.dataset[key] = value; ink(el); }
+    else { delete el.dataset[key]; el.style.color = ""; }
+  }
+
   function setStatus(msg) {
     statusEl.textContent = msg;
     statusEl.style.display = opt.debug && msg ? "block" : "none";
@@ -218,9 +238,15 @@
     }
 
     setJacket(s.song_id);
-    card.style.setProperty("--accent", diffColor(s.diff));
     $("mode").textContent = s.mode || "";
     $("diff").textContent = s.diff || "";
+    $("dlc").textContent = opt.dlc ? s.dlc_name || s.dlc || "" : "";
+    // 色分け（色は colors.css）。難易度は colors=0 でも色分けする（以前からの表示）
+    paint($("mode"), "mode", s.mode);
+    paint($("diff"), "diff", s.diff, true);
+    paint($("dlc"), "dlc", opt.dlc && s.dlc);
+    // カード左の帯は難易度の色
+    card.style.setProperty("--accent", getComputedStyle($("diff")).getPropertyValue("--c").trim() || "#888");
     $("level").textContent = s.level != null ? "Lv." + s.level : "";
     const floorEl = $("floor");
     floorEl.textContent = opt.floor && s.floor_name ? "V-Archive " + s.floor_name : "";

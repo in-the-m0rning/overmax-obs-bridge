@@ -695,20 +695,22 @@ def make_handler(state: BridgeState, html_path: Path, jackets: JacketStore):
             else:
                 self._send(404, "text/plain; charset=utf-8", b"jacket not found")
 
-        def _send_html(self, file: Path) -> None:
+        def _send_file(self, file: Path, ctype: str = "text/html; charset=utf-8") -> None:
             try:
-                body = file.read_bytes()  # 毎回読み直すので HTML の編集はリロードで反映
+                body = file.read_bytes()  # 毎回読み直すので HTML・CSS の編集はリロードで反映
             except OSError:
                 self._send(500, "text/plain; charset=utf-8", f"{file} が見つかりません".encode("utf-8"))
                 return
-            self._send(200, "text/html; charset=utf-8", body)
+            self._send(200, ctype, body)
 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path in ("/", "/overlay", "/overlay.html"):
-                self._send_html(html_path)
+                self._send_file(html_path)
             elif path in ("/panel", "/panel.html"):  # 配信レイアウト用の楽曲情報パネル
-                self._send_html(SCRIPT_DIR / "panel.html")
+                self._send_file(SCRIPT_DIR / "panel.html")
+            elif path == "/colors.css":  # ボタン数・難易度・DLC の色分け（両方の HTML で共通）
+                self._send_file(SCRIPT_DIR / "colors.css", "text/css; charset=utf-8")
             elif path == "/state.json":
                 body = json.dumps(state.snapshot(), ensure_ascii=False).encode("utf-8")
                 self._send(200, "application/json; charset=utf-8", body)

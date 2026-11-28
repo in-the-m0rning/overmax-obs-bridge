@@ -1,0 +1,74 @@
+/*
+  色分けの設定（overlay.html と panel.html で共通。ブリッジが /colors.css として配信）
+
+  ボタン数・難易度・収録DLC のバッジの色を決めます。
+  下の :root の色を書き換えて保存し、OBS でソースを右クリック→「更新」すると反映されます。
+  文字の色（黒か白）は、地の色の明るさに合わせて自動で切り替わります。
+
+  仕組み: HTML 側は data-mode="8B"・data-diff="MX"・data-dlc="VE3" のように値だけをつけ、
+  ここの規則で --c（バッジの色）を決めます。同じ強さの規則は、後に書いたものが優先されます。
+*/
+
+:root {
+  /* ボタン数 */
+  --mode-4b: #4ED3BE;   /* ミント */
+  --mode-5b: #4AA8F0;   /* 青 */
+  --mode-6b: #F59E3B;   /* 橙 */
+  --mode-8b: #6B6BF0;   /* 藍 */
+  --mode-other: #888888;
+
+  /* 難易度 */
+  --diff-nm: #F2C12E;   /* NORMAL */
+  --diff-hd: #FF8C1A;   /* HARD */
+  --diff-mx: #FF3B5C;   /* MAXIMUM */
+  --diff-sc: #B04DFF;   /* SC */
+  --diff-other: #888888;
+
+  /* 収録DLC（シリーズごと） */
+  --dlc-base: #F4F4F0;      /* 基本収録: RESPECT, RESPECT/V, CLEAR PASS */
+  --dlc-portable: #4FC3F7;  /* PORTABLE 1〜3 */
+  --dlc-classic: #FFB74D;   /* 旧作: TRILOGY, CLAZZIQUAI, BLACK SQUARE, EMOTIONAL S., TECHNIKA 1〜3, TECHNIKA T & Q */
+  --dlc-ve: #C5F04A;        /* V EXTENSION 1〜 */
+  --dlc-vl: #FF8AD8;        /* V LIBERTY 1〜 */
+  --dlc-tribute: #B39DDB;   /* TRIBUTE Vol.1〜, 64514 Part.1〜 */
+  --dlc-collab: #FFE066;    /* コラボ（下のどれにも当たらない DLC はすべてこの色） */
+}
+
+/* ── ボタン数 ───────────────────────────── */
+[data-mode]      { --c: var(--mode-other); }
+[data-mode="4B"] { --c: var(--mode-4b); }
+[data-mode="5B"] { --c: var(--mode-5b); }
+[data-mode="6B"] { --c: var(--mode-6b); }
+[data-mode="8B"] { --c: var(--mode-8b); }
+
+/* ── 難易度 ─────────────────────────────── */
+[data-diff]      { --c: var(--diff-other); }
+[data-diff="NM"] { --c: var(--diff-nm); }
+[data-diff="HD"] { --c: var(--diff-hd); }
+[data-diff="MX"] { --c: var(--diff-mx); }
+[data-diff="SC"] { --c: var(--diff-sc); }
+
+/* ── 収録DLC（値は V-Archive の DLC コード） ─────── */
+[data-dlc] { --c: var(--dlc-collab); }
+
+[data-dlc="R"], [data-dlc="RV"], [data-dlc="CP"] { --c: var(--dlc-base); }
+
+/* P1, P2, P3 …（PLI も P で始まるので、TRIBUTE の規則をこの後に書く） */
+[data-dlc^="P"] { --c: var(--dlc-portable); }
+
+[data-dlc="TR"], [data-dlc="CE"], [data-dlc="BS"], [data-dlc="ES"],
+[data-dlc="T1"], [data-dlc="T2"], [data-dlc="T3"], [data-dlc="TQ"] { --c: var(--dlc-classic); }
+
+/* VE, VE2 … / VL, VL2 …（今後のパックも自動でこの色になる） */
+[data-dlc^="VE"] { --c: var(--dlc-ve); }
+[data-dlc^="VL"] { --c: var(--dlc-vl); }
+
+/* PLI1, PLI2 …（TRIBUTE Vol.x と 64514 Part.x） */
+[data-dlc^="PLI"] { --c: var(--dlc-tribute); }
+
+/* ── パックごとに色を変えたいときは、ここに追加 ──
+   DLC コードは http://127.0.0.1:30250/state.json の "dlc" で確認できます。
+   例:
+   [data-dlc="BA"]  { --c: #3FB6FF; }
+   [data-dlc="ARC"] { --c: #8E7CC3; }
+*/

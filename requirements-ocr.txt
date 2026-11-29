@@ -1,0 +1,7 @@
+# プレイ記録（play_records.csv）にスコア・判定数・DJ POWER を入れるための追加パッケージ
+# 入れなくてもブリッジは動きます（その場合は Overmax から取れる列だけ記録します）
+#   py -3 -m pip install -r requirements-ocr.txt
+# rapidocr-onnxruntime は Python 3.12 まで対応です（3.13 以降は onnxruntime 側の対応待ち）
+mss
+Pillow
+rapidocr-onnxruntime

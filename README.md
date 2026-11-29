@@ -16,7 +16,8 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 
 - Windows 10 以降
 - Overmax v0.4.1 以降
-- Python 3.8 以降（追加パッケージ不要）。exe 版（[exe で動かす](#exe-で動かす)）を使うなら不要
+- Python 3.8 以降（OBS 表示だけなら追加パッケージ不要）。exe 版（[exe で動かす](#exe-で動かす)）を使うなら不要
+- プレイ記録にスコア・判定数・DJ POWER を入れたい場合のみ、追加パッケージ（[プレイ記録](#プレイ記録csv)を参照。Python 3.12 まで。exe 版では OCR は使えず、Overmax から取れる列だけ記録します）
 
 ## セットアップ
 
@@ -126,6 +127,68 @@ RATE が 80% 未満のプレイは、Overmax が有効な結果として扱わ�
 
 表示がおかしいときは、ブリッジと同じフォルダの `bridge_events.log` に Overmax から届いたイベントが記録されているので、原因の確認に使えます。
 
+## プレイ記録（CSV）
+
+リザルト画面に入るたびに、そのプレイを `play_records.csv`（ブリッジと同じフォルダ）に 1 行追記します。Excel や Google スプレッドシートでそのまま開いて、集計やグラフに使えます（UTF-8 BOM 付き。同じ譜面を何度遊んでも、プレイごとに 1 行ずつ増えます）。
+
+### 記録される列
+
+| 列 | 内容 | 取得元 |
+| --- | --- | --- |
+| `played_at` | リザルト画面に入った日時 | ブリッジ |
+| `song_id` `title` `composer` `dlc_name` | 曲 ID（V-Archive）・曲名・作曲者・収録パック | Overmax |
+| `mode` `diff` `level` `floor_name` | ボタン数・難易度（NM/HD/MX/SC）・レベル・V-Archive 非公式難易度 | Overmax |
+| `rate` | RATE（%） | OCR（読めなければ Overmax） |
+| `score` | スコア | OCR |
+| `max_100` `max_90` … `max_10` `max_1` `break` | 各判定の数（MAX 100%〜MAX 1%、BREAK） | OCR |
+| `total_notes` | 判定の合計 | 計算 |
+| `best_combo` | BEST COMBO | OCR |
+| `is_max_combo` | MAX COMBO（BREAK 0）なら 1 | Overmax / 判定から |
+| `is_new_record` | NEW RECORD なら 1 | Overmax・画面の NEW RECORD 表示・プレイ前ベストとの比較のどれか |
+| `prev_best_rate` `rate_gain` | プレイ前の自己ベストと、今回との差 | 選曲画面で読んだ自己ベスト |
+| `dj_power` | DJ POWER | OCR |
+| `dj_class_point` | DJ CLASS のポイント | OCR |
+| `speed` | SPEED（エフェクター） | OCR |
+| `ocr_status` | 読み取りの状態（下記） | ブリッジ |
+
+`ocr_status` の見方:
+
+| 値 | 意味 |
+| --- | --- |
+| `ok` | 読み取れて、画面上の重複する値の突き合わせにも合格 |
+| `ok;inferred=max_30` | 一部の値は読めず、突き合わせの関係（MAX 1~90% の合計など）から補った |
+| `ok;single_read` | 検証には合格したが、同じ値を 2 回続けて確認する前に画面を抜けた |
+| `warn:rate_formula` など | 読み取れたが、判定の数から計算した RATE / SCORE と合わない。値を疑ってください |
+| `failed:…` | 読み取れなかった。Overmax から取れる列だけ入り、そのときの画面が `ocr_failed/` に残る |
+| `disabled` | OCR を使っていない（Overmax から取れる列だけ） |
+
+### OCR の準備
+
+スコア・判定数・BEST COMBO・DJ POWER は Overmax から取得できないため、ブリッジがゲーム画面をキャプチャして数字を読み取ります。追加パッケージが必要です（Python 3.12 まで。OpenCV と onnxruntime を含めてインストール後に約 300 MB。OCR のモデルはパッケージに入っているので、初回起動時の追加ダウンロードはありません）。
+
+```powershell
+py -3 -m pip install -r requirements-ocr.txt
+```
+
+入れなくてもブリッジは動き、その場合は Overmax から取れる列だけを記録します（起動時に `OCR 無効` と表示されます）。
+
+- ゲームは **1920×1080 のボーダーレス（またはウィンドウ）** を想定しています。ウィンドウ名 `DJMAX RESPECT V` を探してその画面をキャプチャし、見つからなければメインモニター全体を使います（`--ocr-window` で名前を変更できます）。16:9 であれば別の解像度でも読めるはずですが、確認しているのは 1920×1080 だけです
+- キャプチャは画面に映っているものをそのまま読むので、**リザルト画面の上に他のウィンドウや OBS が重なっていると読めません**。Steam オーバーレイの FPS 表示などが数字に重なっていても読めなくなります
+- 数字のカウントアップ演出が終わるのを待つため、リザルト画面に入ってから記録されるまで数秒かかります。同じ値が 2 回続くまで読み直します
+- CSV を Excel で開いたままだと書き込めないため、`play_records.pending.csv` に退避し、次に書けたときに元のファイルへ戻します
+
+### 動作確認（`--ocr-test`）
+
+リザルト画面のスクリーンショットを読ませて、読めた値と検証結果を確認できます。
+
+```powershell
+py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
+```
+
+### 保存しないとき
+
+`--no-record` でプレイ記録を保存しません。`--no-ocr` で OCR だけ止められます。保存先は `--records-csv` で変えられます。
+
 ## ジャケット画像
 
 - V-Archive（`https://v-archive.net/s3/images/jackets/{song_id}.jpg`）から曲ごとに 1 回だけ取得し、`jacket_cache/` に保存します。
@@ -145,6 +208,11 @@ RATE が 80% 未満のプレイは、Overmax が有効な結果として扱わ�
 | `--jacket-url URL` | ジャケットの取得元（`{song_id}` が曲 ID に置き換わる） |
 | `--select-grace 秒` | 選曲画面から画面認識が途切れてこの秒数たったらプレイ中（NOW PLAYING）とみなす。0 でしない（既定 60） |
 | `--no-event-log` | 受信したイベントを `bridge_events.log` に記録しない |
+| `--records-csv PATH` | プレイ記録の CSV の保存先（既定 `play_records.csv`） |
+| `--no-record` | プレイ記録を保存しない |
+| `--no-ocr` | リザルト画面の OCR をしない（Overmax から取れる列だけ記録） |
+| `--ocr-window TITLE` | OCR でキャプチャするゲームのウィンドウ名（既定 `DJMAX RESPECT V`） |
+| `--ocr-test IMAGE` | スクリーンショットを OCR して結果を表示し、終了する |
 
 ## HTTP エンドポイント
 
@@ -169,6 +237,14 @@ Overmax がリザルト画面を認識できていない可能性があります
 
 認識できているかは、ブリッジの画面に `リザルト: 99.30% → NEW RECORD（…）` のような行が出るか、`bridge_events.log` に `"scene": "ResultFreestyle"` が記録されるかで確認できます。
 
+### プレイ記録の行が `failed:…` になる
+
+ブリッジの画面に出る `読み取り失敗時の画面:` のパスの画像（`ocr_failed/` に最新 30 枚まで残ります）を開いてください。
+
+- リザルト画面ではない映像（暗転・他のウィンドウ）が映っている → ゲームが他のウィンドウに隠れていないか、ウィンドウ名が合っているか（`--ocr-window`）を確認してください
+- 数字に Steam の FPS 表示などが重なっている → オーバーレイをオフにしてください
+- 画像はリザルト画面なのに読めない → その画像を `--ocr-test` に渡して、どの値が読めていないか確認できます
+
 ### OBS でパネルがつぶれて表示される
 
 ブラウザソースを追加したあとにドラッグで大きさを変えると、縦横で違う倍率がかかったまま残ります。ソースを右クリック →「変換」→「変換をリセット」（Ctrl+R）で等倍に戻し、「変換の編集」（Ctrl+E）で位置を指定し直してください。
@@ -176,6 +252,8 @@ Overmax がリザルト画面を認識できていない可能性があります
 ## 動作確認について
 
 Overmax v0.4.2 と同じ IPC サーバーコードをソースからビルドし、テスト用の楽曲データで通しの動作（検出・リザルト・自己ベスト・再接続・ジャケット取得とキャッシュ）を確認しています。実際の DJMAX と Windows 環境での確認、および V-Archive の実際の画像 URL からの取得は未確認です。
+
+プレイ記録の OCR は、8B・SC・1920×1080 のリザルト画面のスクリーンショット 2 枚で、スコア・全 12 行の判定・BEST COMBO・DJ POWER・DJ CLASS・SPEED・NEW RECORD を正しく読めることを確認しています。画面キャプチャを含む通しの動作は、キャプチャだけをスクリーンショットに差し替えたテストで確認しました（実際のプレイ中のキャプチャは未確認）。4B / 5B / 6B や他の解像度、NEW RECORD が出ないリザルト画面は未確認です。
 
 ## 謝辞
 

@@ -18,7 +18,10 @@ Overmax の IPC は SSE 応答に CORS ヘッダーを付けないため、OBS �
 直接 /events に接続するとブラウザ側でブロックされます。このスクリプトが同一オリジンで
 HTML と JSON を配信することでその問題を回避します。
 
+  4. プレイ記録:        play_records.csv                  (リザルト画面に入るたびに 1 プレイ 1 行で追記)
+
 必要なもの: Python 3.8 以降（追加パッケージ不要）
+プレイ記録にスコア・判定数・DJ POWER を入れる場合のみ requirements-ocr.txt のパッケージが必要（result_ocr.py）
 
 使い方:
   python overmax_obs_bridge.py
@@ -29,6 +32,7 @@ HTML と JSON を配信することでその問題を回避します。
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import sys
@@ -39,6 +43,11 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Iterator, Optional, Tuple
+
+try:  # リザルト画面の OCR（任意機能。必要なパッケージが無くても import 自体は成功する）
+    import result_ocr
+except ImportError:
+    result_ocr = None
 
 PROTOCOL_ID = "overmax-ipc/1"
 DEFAULT_OVERMAX_PORT = 30110
@@ -184,6 +193,9 @@ class BridgeState:
         self.result: Optional[Dict[str, Any]] = None
         # プレイ開始時点の自己ベスト（リザルトで NEW RECORD を判定する基準）
         self.baseline: Optional[Dict[str, Any]] = None
+        # リザルト画面に入るたびに 1 増える番号（プレイ記録を 1 プレイにつき 1 回だけ書くための目印）
+        self.result_seq = 0
+        self.result_entered_ms = 0
         self.version = 0
         self.updated_ms = 0
 
@@ -213,6 +225,11 @@ class BridgeState:
                         # リザルトから選曲画面に戻ったら、そのプレイは終わり（同じ譜面の次のプレイに持ち越さない）
                         self.result = None
                         self.baseline = None
+                    # 起動直後にすでにリザルト画面だった場合（プレイを見ていない）は数えない
+                    if (scene.startswith("Result") and not self.display_scene.startswith("Result")
+                            and self.display_scene != "Unknown"):
+                        self.result_seq += 1
+                        self.result_entered_ms = int(time.time() * 1000)
                     self.display_scene = scene
                 self._update_phase_locked()
                 self._touch()
@@ -254,6 +271,18 @@ class BridgeState:
     def in_result(self) -> bool:
         with self._lock:
             return self.display_scene.startswith("Result")
+
+    def record_snapshot(self) -> Dict[str, Any]:
+        """プレイ記録用に、リザルト画面の番号と楽曲・結果・プレイ前の自己ベストをまとめて取る"""
+        with self._lock:
+            return {
+                "seq": self.result_seq,
+                "in_result": self.display_scene.startswith("Result"),
+                "entered_ms": self.result_entered_ms,
+                "song": dict(self.song) if self.song else None,
+                "result": dict(self.result) if self.result else None,
+                "baseline": dict(self.baseline) if self.baseline else None,
+            }
 
     def record_result(self, song_id: Any, mode: Any, diff: Any, rate: Optional[float],
                       is_max_combo: bool, overmax_pb: Optional[bool]) -> Tuple[Dict[str, Any], str]:
@@ -560,6 +589,257 @@ class OvermaxClient:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# プレイ記録（リザルト画面を 1 プレイ 1 行で CSV に追記する）
+# ─────────────────────────────────────────────────────────────────────────────
+
+JUDGE_COLUMNS = ["max_100", "max_90", "max_80", "max_70", "max_60", "max_50",
+                 "max_40", "max_30", "max_20", "max_10", "max_1", "break"]
+RECORD_COLUMNS = (
+    ["played_at", "song_id", "title", "composer", "dlc_name", "mode", "diff", "level", "floor_name",
+     "rate", "score"]
+    + JUDGE_COLUMNS
+    + ["total_notes", "best_combo", "is_max_combo", "is_new_record", "prev_best_rate", "rate_gain",
+       "dj_power", "dj_class_point", "speed", "ocr_status"]
+)
+
+
+class PlayRecordWriter:
+    """play_records.csv に 1 行ずつ追記する。Excel で開きっぱなしで書けないときは .pending.csv に退避し、
+    次に書けたときにまとめて戻す"""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.pending_path = path.with_name(path.stem + ".pending" + path.suffix)
+
+    @staticmethod
+    def _cell(v: Any) -> Any:
+        if v is None:
+            return ""
+        if isinstance(v, bool):
+            return "1" if v else "0"
+        return v
+
+    def _read_pending(self) -> list:
+        try:
+            with self.pending_path.open("r", encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.reader(f))
+        except OSError:
+            return []
+        return rows[1:] if rows and rows[0] == RECORD_COLUMNS else []
+
+    @staticmethod
+    def _append_rows(path: Path, rows: list) -> None:
+        new_file = not path.exists() or path.stat().st_size == 0
+        if not new_file:
+            with path.open("r", encoding="utf-8-sig", newline="") as f:
+                first = next(csv.reader(f), None)
+            if first != RECORD_COLUMNS:  # 列の構成が変わっていたら、古いファイルは別名で残して新しく始める
+                backup = path.with_name(f"{path.stem}.{time.strftime('%Y%m%d_%H%M%S')}{path.suffix}")
+                os.replace(path, backup)
+                log(f"CSV の列構成が変わっていたため、古いファイルを {backup.name} に移しました")
+                new_file = True
+        with path.open("a", encoding="utf-8-sig", newline="") as f:  # BOM 付きで Excel でも文字化けしない
+            writer = csv.writer(f)
+            if new_file:
+                writer.writerow(RECORD_COLUMNS)
+            writer.writerows(rows)
+
+    def append(self, row: Dict[str, Any]) -> Optional[Path]:
+        """1 行追記して、書き込んだファイルを返す（書けなかったら None）"""
+        cells = [self._cell(row.get(c)) for c in RECORD_COLUMNS]
+        pending = self._read_pending()
+        try:
+            self._append_rows(self.path, pending + [cells])
+        except OSError as e:
+            try:
+                self._append_rows(self.pending_path, [cells])
+            except OSError as e2:
+                log(f"プレイ記録を書き込めませんでした: {e2}")
+                return None
+            log(f"{self.path.name} に書き込めないため {self.pending_path.name} に退避しました"
+                f"（Excel などで開いたままではありませんか？）: {e}")
+            return self.pending_path
+        if pending:
+            try:
+                self.pending_path.unlink()
+            except OSError:
+                pass
+            log(f"退避していた {len(pending)} 件のプレイ記録を {self.path.name} に書き戻しました")
+        return self.path
+
+
+class PlayRecorder:
+    """リザルト画面に入るたびに、画面を OCR して 1 プレイ分の記録を CSV に追記するスレッド"""
+
+    FIRST_DELAY = 1.0   # リザルト画面に入ってから最初に読むまでの待ち（秒）
+    INTERVAL = 0.5      # 読み直しの間隔（カウントアップ演出が終わるのを待つため、同じ値が 2 回続くまで読む）
+    MAX_WAIT = 12.0     # この時間で読み切れなければ諦める
+    FAILED_KEEP = 30    # 読み取りに失敗したときの画像を残す枚数
+
+    def __init__(self, state: BridgeState, writer: PlayRecordWriter, reader: Any,
+                 window_title: str, disabled_reason: str, failed_dir: Path) -> None:
+        self.state = state
+        self.writer = writer
+        self.reader = reader  # result_ocr.ResultReader。OCR を使わないときは None
+        self.window_title = window_title
+        self.disabled_reason = disabled_reason
+        self.failed_dir = failed_dir
+
+    def run(self, stop: threading.Event) -> None:
+        if self.reader is not None:
+            try:
+                self.reader.warmup()
+            except Exception as e:  # noqa: BLE001
+                log(f"OCR を初期化できませんでした（{e}）。Overmax から取れる列だけ記録します")
+                self.reader, self.disabled_reason = None, f"init:{type(e).__name__}"
+        seen = self.state.record_snapshot()["seq"]
+        while not stop.is_set():
+            snap = self.state.record_snapshot()
+            if snap["seq"] != seen:
+                seen = snap["seq"]
+                try:
+                    self._record_play(seen, snap["entered_ms"], stop)
+                except Exception as e:  # noqa: BLE001 - 記録の失敗でブリッジ本体を止めない
+                    log(f"プレイ記録の保存中にエラーが起きました: {e!r}")
+            stop.wait(0.2)
+
+    def _record_play(self, seq: int, entered_ms: int, stop: threading.Event) -> None:
+        started = time.time()
+        last_snap: Optional[Dict[str, Any]] = None
+        last_img = None
+        last_status = ""
+        candidate: Optional[Tuple[Dict[str, Any], str]] = None
+        candidate_key = None
+        confirmed: Optional[Tuple[Dict[str, Any], str]] = None
+        overmax_sig, overmax_since = None, 0.0
+        stop.wait(self.FIRST_DELAY)
+        while not stop.is_set():
+            snap = self.state.record_snapshot()
+            if snap["seq"] != seq or not snap["in_result"]:
+                break  # リザルト画面を抜けた（次のプレイが始まった）
+            last_snap = snap
+            if self.reader is not None:
+                try:
+                    last_img = result_ocr.capture_game(self.window_title)
+                    reading = self.reader.read_result(last_img)
+                    ok, status, rec = result_ocr.reconcile(
+                        reading, (snap["result"] or {}).get("rate"))
+                except Exception as e:  # noqa: BLE001
+                    ok, status, rec = False, f"failed:{type(e).__name__}:{e}", None
+                last_status = status
+                if ok:
+                    key = result_ocr.stable_key(rec)
+                    if key == candidate_key:
+                        confirmed = (rec, status)
+                        break
+                    candidate, candidate_key = (rec, status), key
+                else:
+                    candidate_key = None
+            else:
+                # OCR を使わないときは、Overmax の結果が出て 1 秒変わらなければ確定
+                r = snap["result"]
+                sig = None if not r else tuple(v for k, v in r.items() if k != "ts_ms")
+                if sig != overmax_sig:
+                    overmax_sig, overmax_since = sig, time.time()
+                elif sig is not None and time.time() - overmax_since >= 1.0:
+                    break
+            if time.time() - started > self.MAX_WAIT:
+                break
+            stop.wait(self.INTERVAL)
+
+        # 読み取りが済んだあとで Overmax の結果がまだ届いていなければ、少しだけ待つ
+        if confirmed or candidate:
+            for _ in range(10):
+                snap = self.state.record_snapshot()
+                if snap["seq"] != seq or not snap["in_result"] or snap["result"] or stop.is_set():
+                    break
+                stop.wait(0.3)
+            if snap["seq"] == seq and snap["in_result"]:
+                last_snap = snap
+
+        snap = last_snap or self.state.record_snapshot()
+        if not snap["song"]:
+            log("リザルト画面を認識しましたが楽曲情報が無いため、プレイ記録は保存しませんでした")
+            return
+        if confirmed:
+            rec, status = confirmed
+        elif candidate:  # 1 回だけ検証を通った（2 回続けて同じ値は確認できなかった）
+            rec, status = candidate[0], candidate[1] + ";single_read"
+        else:
+            rec = None
+            status = last_status or ("disabled" if self.reader is None else "failed:left_result_screen")
+        saved_img = None
+        if rec is None and last_img is not None:
+            saved_img = self._save_failed(last_img)
+        row = self.build_row(snap, rec, status, entered_ms)
+        path = self.writer.append(row)
+        if path is not None:
+            self._log_saved(row, path, saved_img)
+
+    def _save_failed(self, img: Any) -> Optional[Path]:
+        try:
+            self.failed_dir.mkdir(parents=True, exist_ok=True)
+            p = self.failed_dir / f"{time.strftime('%Y%m%d_%H%M%S')}.png"
+            img.save(p)
+            for old in sorted(self.failed_dir.glob("*.png"))[:-self.FAILED_KEEP]:
+                old.unlink()
+            return p
+        except OSError:
+            return None
+
+    @staticmethod
+    def build_row(snap: Dict[str, Any], rec: Optional[Dict[str, Any]], status: str,
+                  entered_ms: int) -> Dict[str, Any]:
+        song = snap["song"] or {}
+        result = snap["result"] or {}
+        base = snap["baseline"]
+        prev_best: Optional[float] = None
+        if base and base.get("key") == chart_key(song) and base.get("best_known"):
+            prev_best = float(base.get("best_rate") or 0.0)  # 未プレイなら 0
+        rate = rec["rate"] if rec else result.get("rate")
+        gain = round(rate - prev_best, 2) if isinstance(rate, (int, float)) and prev_best is not None else None
+        judge = rec["judge"] if rec else {}
+        row: Dict[str, Any] = {
+            "played_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime((entered_ms or time.time() * 1000) / 1000)),
+            "song_id": song.get("song_id"), "title": song.get("title"), "composer": song.get("composer"),
+            "dlc_name": song.get("dlc_name"), "mode": song.get("mode"), "diff": song.get("diff"),
+            "level": song.get("level"), "floor_name": song.get("floor_name"),
+            "rate": f"{rate:.2f}" if isinstance(rate, (int, float)) else None,
+            "score": rec["score"] if rec else None,
+            "total_notes": rec["total_notes"] if rec else None,
+            "best_combo": rec["best_combo"] if rec else None,
+            "is_max_combo": bool(result.get("is_max_combo")) or bool(rec and judge.get("break") == 0),
+            "is_new_record": bool(result.get("is_pb")) or bool(rec and rec["new_record_band"])
+                             or bool(prev_best is not None and isinstance(rate, (int, float))
+                                     and rate > prev_best + 1e-6),
+            "prev_best_rate": f"{prev_best:.2f}" if prev_best is not None else None,
+            "rate_gain": f"{gain:.2f}" if gain is not None else None,
+            "dj_power": rec["dj_power"] if rec else None,
+            "dj_class_point": rec["dj_class_point"] if rec else None,
+            "speed": rec["speed"] if rec else None,
+            "ocr_status": status,
+        }
+        for name in JUDGE_COLUMNS:
+            row[name] = judge.get(name)
+        return row
+
+    def _log_saved(self, row: Dict[str, Any], path: Path, saved_img: Optional[Path]) -> None:
+        parts = [f"プレイ記録: {row['title']} [{row['mode']} {row['diff']}]"]
+        if row["rate"] is not None:
+            parts.append(f"{row['rate']}%")
+        if row["score"] is not None:
+            parts.append(f"SCORE {row['score']}")
+        if row["break"] is not None:
+            parts.append(f"BREAK {row['break']}")
+        if row["dj_power"] is not None:
+            parts.append(f"DJ POWER {row['dj_power']}")
+        msg = " / ".join(parts) + (" NEW RECORD" if row["is_new_record"] else "") + f"（{row['ocr_status']}）"
+        if saved_img is not None:
+            msg += f" 読み取り失敗時の画面: {saved_img}"
+        log(msg + f" → {path.name}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # テキストファイル出力（OBS「テキスト (GDI+)」の「ファイルから読み取り」用）
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -812,6 +1092,36 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
 
 # ─────────────────────────────────────────────────────────────────────────────
 
+def run_ocr_test(image_path: str) -> int:
+    """スクリーンショットを OCR して、読めた値と検証結果を表示する（読み取り位置の確認用）"""
+    if result_ocr is None:
+        print("result_ocr.py が見つかりません")
+        return 1
+    ok, why = result_ocr.available()
+    if not ok:
+        print(f"OCR を使えません（{why}）\n  py -3 -m pip install -r requirements-ocr.txt")
+        return 1
+    from PIL import Image
+    try:
+        im = Image.open(image_path).convert("RGB")
+    except OSError as e:
+        print(f"画像を開けません: {e}")
+        return 1
+    started = time.time()
+    reading = result_ocr.ResultReader().read_result(im)
+    print(f"画像: {image_path}  ({im.width}x{im.height}, 読み取り {time.time() - started:.1f} 秒)")
+    for label, value in zip(result_ocr.JUDGE_LABELS, reading["judge"]):
+        print(f"  {label:<8}: {value}")
+    for key in ("center_max100", "center_max1_90", "top_break", "best_combo", "rate", "score",
+                "dj_power", "dj_class_point", "speed", "new_record_band"):
+        print(f"  {key:<15}: {reading[key]}")
+    good, status, rec = result_ocr.reconcile(reading)
+    print(f"検証: {'OK' if good else 'NG'}  ({status})")
+    if rec:
+        print(f"  総ノーツ(判定の合計): {rec['total_notes']}")
+    return 0 if good else 2
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Overmax の楽曲情報を OBS に表示するためのブリッジ")
     ap.add_argument("--overmax-dir", help="overmax.exe のあるフォルダ（ポータブル版）。"
@@ -833,7 +1143,19 @@ def main() -> int:
                     help=f"選曲画面から画面認識が途切れてこの秒数たったらプレイ中とみなす（0 でしない。既定: {DEFAULT_SELECT_GRACE:g}）")
     ap.add_argument("--no-event-log", action="store_true",
                     help="受信したイベントを bridge_events.log に記録しない")
+    ap.add_argument("--records-csv", default=str(SCRIPT_DIR / "play_records.csv"),
+                    help="プレイ記録の CSV の保存先（既定: スクリプトと同じ場所の play_records.csv）")
+    ap.add_argument("--no-record", action="store_true", help="プレイ記録を保存しない")
+    ap.add_argument("--no-ocr", action="store_true",
+                    help="リザルト画面の OCR をしない（Overmax から取れる列だけ記録する）")
+    ap.add_argument("--ocr-window", default=result_ocr.DEFAULT_WINDOW_TITLE if result_ocr else "DJMAX RESPECT V",
+                    help="OCR でキャプチャするゲームのウィンドウ名（見つからなければメインモニター全体）")
+    ap.add_argument("--ocr-test", metavar="IMAGE",
+                    help="リザルト画面のスクリーンショットを OCR して結果を表示し、終了する（動作確認用）")
     args = ap.parse_args()
+
+    if args.ocr_test:
+        return run_ocr_test(args.ocr_test)
 
     state = BridgeState(select_grace=args.select_grace)
     stop = threading.Event()
@@ -860,6 +1182,26 @@ def main() -> int:
                      args=(state, jackets, out_dir / "jacket.jpg" if out_dir else None, stop),
                      daemon=True).start()
 
+    records_path = Path(args.records_csv)
+    ocr_note = ""
+    if not args.no_record:
+        reader, disabled_reason = None, ""
+        if args.no_ocr:
+            disabled_reason = "--no-ocr"
+        elif result_ocr is None:
+            disabled_reason = "result_ocr.py が見つかりません"
+        else:
+            usable, why = result_ocr.available()
+            if usable:
+                reader = result_ocr.ResultReader()
+            else:
+                disabled_reason = why
+        ocr_note = ("OCR 有効（スコア・判定数・DJ POWER も記録）" if reader is not None else
+                    f"OCR 無効（{disabled_reason}）→ Overmax から取れる列だけ記録")
+        recorder = PlayRecorder(state, PlayRecordWriter(records_path), reader, args.ocr_window,
+                                disabled_reason or "disabled", SCRIPT_DIR / "ocr_failed")
+        threading.Thread(target=recorder.run, args=(stop,), daemon=True).start()
+
     log("Overmax → OBS ブリッジを起動しました")
     log(f"  ブラウザソースの URL : http://127.0.0.1:{args.port}/")
     log(f"  配信レイアウト用     : http://127.0.0.1:{args.port}/panel  （692×216、X24 / Y840）")
@@ -867,6 +1209,11 @@ def main() -> int:
     log(f"  状態確認用 JSON      : http://127.0.0.1:{args.port}/state.json")
     if out_dir is not None:
         log(f"  テキスト・画像出力先 : {out_dir.resolve()}")
+    if not args.no_record:
+        log(f"  プレイ記録（CSV）    : {records_path.resolve()}")
+        log(f"                         {ocr_note}")
+        if "未インストール" in ocr_note:
+            log("                         → py -3 -m pip install -r requirements-ocr.txt で OCR が使えます")
     log("  終了するには Ctrl+C")
 
     try:

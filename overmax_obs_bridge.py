@@ -45,7 +45,18 @@ DEFAULT_OVERMAX_PORT = 30110
 DEFAULT_BRIDGE_PORT = 30250
 # Overmax 作者のジャケット DB 生成スクリプト (orphera/overmax-image-db) と同じ取得元
 DEFAULT_JACKET_URL = "https://v-archive.net/s3/images/jackets/{song_id}.jpg"
-SCRIPT_DIR = Path(__file__).resolve().parent
+# exe（PyInstaller）で動かすときは __file__ が一時展開フォルダを指すので、exe のあるフォルダを基準にする。
+# 出力ファイル（obs_text/ など）と jackets/・cache/ の探索はこのフォルダで行う
+FROZEN = getattr(sys, "frozen", False)
+SCRIPT_DIR = Path(sys.executable if FROZEN else __file__).resolve().parent
+# exe に同梱した HTML・CSS の場所（スクリプトで動かすときは SCRIPT_DIR と同じ）
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", SCRIPT_DIR))
+
+
+def resource_file(name: str) -> Path:
+    """配信する HTML・CSS。SCRIPT_DIR（exe の横）にあればそれを、無ければ exe に同梱したものを使う"""
+    local = SCRIPT_DIR / name
+    return local if local.exists() else BUNDLE_DIR / name
 
 # Windows のシステムプロキシ設定に localhost 通信が巻き込まれないよう、プロキシを無効化
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -741,7 +752,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> bool:
 # HTTP サーバー（OBS ブラウザソース用）
 # ─────────────────────────────────────────────────────────────────────────────
 
-def make_handler(state: BridgeState, html_path: Path, jackets: JacketStore):
+def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketStore):
     class Handler(BaseHTTPRequestHandler):
         server_version = "OvermaxObsBridge/1.1"
 
@@ -780,11 +791,11 @@ def make_handler(state: BridgeState, html_path: Path, jackets: JacketStore):
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path in ("/", "/overlay", "/overlay.html"):
-                self._send_file(html_path)
+                self._send_file(html_path or resource_file("overlay.html"))
             elif path in ("/panel", "/panel.html"):  # 配信レイアウト用の楽曲情報パネル
-                self._send_file(SCRIPT_DIR / "panel.html")
+                self._send_file(resource_file("panel.html"))
             elif path == "/colors.css":  # ボタン数・難易度・DLC の色分け（両方の HTML で共通）
-                self._send_file(SCRIPT_DIR / "colors.css", "text/css; charset=utf-8")
+                self._send_file(resource_file("colors.css"), "text/css; charset=utf-8")
             elif path == "/state.json":
                 body = json.dumps(state.snapshot(), ensure_ascii=False).encode("utf-8")
                 self._send(200, "application/json; charset=utf-8", body)
@@ -810,9 +821,9 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=DEFAULT_BRIDGE_PORT,
                     help=f"このブリッジが待ち受けるポート（既定: {DEFAULT_BRIDGE_PORT}）")
     ap.add_argument("--text-dir", default=str(SCRIPT_DIR / "obs_text"),
-                    help="テキストファイルの出力先（既定: スクリプトと同じ場所の obs_text）")
+                    help="テキストファイルの出力先（既定: スクリプト（exe）と同じ場所の obs_text）")
     ap.add_argument("--no-text", action="store_true", help="テキストファイルを出力しない")
-    ap.add_argument("--html", default=str(SCRIPT_DIR / "overlay.html"),
+    ap.add_argument("--html",
                     help="ブラウザソースに配信する HTML（既定: overlay.html）")
     ap.add_argument("--no-jacket-download", action="store_true",
                     help="ジャケット画像をネットから取得しない（jackets/ と jacket_cache/ にある画像だけ使う）")
@@ -831,7 +842,7 @@ def main() -> int:
 
     try:
         httpd = ThreadingHTTPServer(("127.0.0.1", args.port),
-                                    make_handler(state, Path(args.html), jackets))
+                                    make_handler(state, Path(args.html) if args.html else None, jackets))
     except OSError as e:
         log(f"ポート {args.port} を開けません: {e}  （--port で別の番号を指定してください）")
         return 1
@@ -870,4 +881,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    if FROZEN and code != 0:
+        # exe をダブルクリックで起動したとき、エラーを読む前にウィンドウが閉じないようにする（start_bridge.bat の pause の代わり）
+        try:
+            input("Enter キーで終了します")
+        except (EOFError, KeyboardInterrupt):
+            pass
+    sys.exit(code)

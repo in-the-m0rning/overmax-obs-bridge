@@ -21,10 +21,12 @@ Overmax (127.0.0.1:30110, SSE GET /events + JSON-RPC POST /rpc)
 py -3 overmax_obs_bridge.py                 # 起動（start_bridge.bat も同じ。py が無ければ python）
 py -3 overmax_obs_bridge.py --overmax-port 30110 --no-jacket-download --no-text
 py -3 -m py_compile overmax_obs_bridge.py   # 構文チェック（テストの代わり）
+build_exe.bat                               # dist\overmax_obs_bridge.exe をビルド（PyInstaller を build\venv に入れて使う）
 curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ```
 
 - `overlay.html` / `panel.html` / `colors.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
+- **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く
 - 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
 
 ## アーキテクチャ（`overmax_obs_bridge.py`）
@@ -84,4 +86,4 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ## その他
 
 - `.gitattributes`: `*.bat` は CRLF、それ以外（py/html/md）は LF
-- `obs_text/`・`jacket_cache/`・`bridge_events.log*` は実行時に作られるもので、`.gitignore` 済み
+- `obs_text/`・`jacket_cache/`・`bridge_events.log*` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み

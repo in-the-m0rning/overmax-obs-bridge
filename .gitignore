@@ -5,3 +5,7 @@ __pycache__/
 *.pyc
 *.tmp
 bridge_events.log*
+
+# ビルド（build_exe.bat）
+build/
+dist/

@@ -16,12 +16,12 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 
 - Windows 10 以降
 - Overmax v0.4.1 以降
-- Python 3.8 以降（追加パッケージ不要）
+- Python 3.8 以降（追加パッケージ不要）。exe 版（[exe で動かす](#exe-で動かす)）を使うなら不要
 
 ## セットアップ
 
 1. Overmax の ⚙ →「詳細」→「配信・外部アプリ連携」で「リアルタイムデータ共有を有効化」をオンにする（ポートは既定の 30110 のままで OK）
-2. `start_bridge.bat` を実行する（「Overmax に接続しました」と出れば成功）
+2. `start_bridge.bat`（exe 版は `overmax_obs_bridge.exe`）を実行する（「Overmax に接続しました」と出れば成功）
 3. OBS でソースを追加する
 
 | 表示したいもの | OBS のソース | 設定 |
@@ -31,6 +31,17 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | ジャケットだけ | ブラウザ | URL `http://127.0.0.1:30250/?view=jacket`、幅・高さを同じ値に |
 | 文字だけ | テキスト (GDI+) | 「ファイルからの読み取り」で `obs_text\now_playing.txt` など |
 | ジャケット画像 | 画像 | `obs_text\jacket.jpg`（曲が変わると自動で再読み込み） |
+
+## exe で動かす
+
+Python を入れていない PC で使うときは、1 つの exe にまとめられます。
+
+1. Python 3.8 以降が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller を `build\venv` にダウンロードするのでネット接続が必要）
+2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
+
+- `overlay.html` / `panel.html` / `colors.css` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
+- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log` は exe と同じフォルダに作られます（読み込みもここから）
+- ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
 
 ## 配信レイアウト用パネル（`panel.html`）
 

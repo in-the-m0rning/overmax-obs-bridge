@@ -264,10 +264,15 @@
     // 画面認識が一瞬 Unknown になっても、最後に認識した画面（display_scene）で判断する
     const inResult = String(st.display_scene || st.scene || "").startsWith("Result");
     let html = "";
-    if (opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff) {
+    const showResult = opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff;
+    // RATE が 80% 未満のプレイは Overmax が結果を送らないので、リザルト画面にいるだけで RESULT にする（panel.html と同じ）
+    const resultNoData = opt.result && inResult && !showResult;
+    if (showResult) {
       html = `<span class="best-label">RESULT</span><span class="best">${esc(pct(r.rate))}</span>`
            + (r.is_max_combo ? `<span class="mc">MAX COMBO</span>` : "")
            + (r.is_pb ? `<span class="pb">NEW RECORD</span>` : "");
+    } else if (resultNoData) {
+      html = `<span class="best-label">RESULT</span><span class="best-label">—</span>`;
     } else if (opt.best) {
       html = s.best_rate != null
         ? `<span class="best-label">BEST</span><span class="best">${esc(pct(s.best_rate))}</span>`

@@ -108,6 +108,8 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 
 リザルト画面の Rate は `song_detected` からも受け取るので、`play_verified` が届かなくても RESULT を表示します。画面認識が一瞬 Unknown になっても、最後に認識した画面（`display_scene`）で表示を続けます。ブリッジの画面には判定理由（例: `前回ベスト 99.12% から更新`）が出ます。
 
+RATE が 80% 未満のプレイは、Overmax が有効な結果として扱わないため、曲や RATE が届きません。この場合も、リザルト画面にいる間は RESULT と表示し、RATE は「—」にします（NEW RECORD の判定はできません）。
+
 表示がおかしいときは、ブリッジと同じフォルダの `bridge_events.log` に Overmax から届いたイベントが記録されているので、原因の確認に使えます。
 
 ## ジャケット画像

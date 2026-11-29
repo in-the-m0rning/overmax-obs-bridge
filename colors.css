@@ -26,7 +26,7 @@
 
   /* panel の BEST / RATE 欄の見出し（MAX COMBO と PERFECT PLAY） */
   --best-mc: #48eeab;   /* MAX COMBO */
-  --best-pp: #ff043c;   /* PERFECT PLAY（100.00%） */
+  --best-pp: #ff043c;   /* PERFECT PLAY */
 }
 
 /* ── ボタン数 ───────────────────────────── */
@@ -50,8 +50,8 @@
 /* ── 収録DLC（パックごと。値は V-Archive の DLC コード） ───────
    DLC コードは http://127.0.0.1:30250/state.json の "dlc" で確認できます。 */
 
-/* 下のどれにも当たらないパック（新しい DLC など）。ゲームのコラボの帯と同じ灰色 */
-[data-dlc] { --c: #BFBFC0; }
+/* 下のどれにも当たらないパック（新しい DLC など）*/
+[data-dlc] { --c: #888888; }
 
 /* DJMAX のパック: 選曲画面でジャケットの右にある帯の色（Overmax の実測値）
    https://github.com/orphera/overmax/blob/main/docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md */
@@ -80,7 +80,7 @@
 [data-dlc="VL4"]  { --c: #D3C395; }  /* V LIBERTY 4 */
 [data-dlc="VL5"]  { --c: #FDFDFC; }  /* V LIBERTY 5 */
 
-/* コラボ: ゲームでは全部同じ灰色なので、パックごとに選んだ色 */
+/* コラボ: 選曲画面でジャケットの左にある帯の色 */
 [data-dlc="GC"]   { --c: #51edfd; }  /* GROOVE COASTER */
 [data-dlc="GG"]   { --c: #d73e0e; }  /* GUILTY GEAR */
 [data-dlc="CY"]   { --c: #ed1538; }  /* CYTUS */
@@ -99,7 +99,7 @@
 [data-dlc="OGK"]  { --c: #7efe42; }  /* O.N.G.E.K.I */
 [data-dlc="DNF"]  { --c: #fe743d; }  /* DUNGEON & FIGHTER */
 
-/* TRIBUTE・64514: ゲームでは全部同じベージュ（#DAD6B2）なので、パックごとに選んだ色 */
+/* PLI: 選曲画面でジャケットの左にある帯の色 */
 [data-dlc="PLI1"] { --c: #dbd7ae; }  /* TRIBUTE Vol.1 */
 [data-dlc="PLI3"] { --c: #eb6fb5; }  /* TRIBUTE Vol.2 */
 [data-dlc="PLI2"] { --c: #2269f7; }  /* 64514 Part.1 */

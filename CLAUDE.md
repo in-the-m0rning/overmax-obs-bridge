@@ -29,13 +29,14 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## アーキテクチャ（`overmax_obs_bridge.py`）
 
-スレッド 4 本が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
+スレッド 5 本が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
 
 | スレッド | 役割 |
 | --- | --- |
 | `OvermaxClient.run_forever` | SSE を受信して `handle_event` で状態を更新。30 秒無音（Overmax は 15 秒ごとに ping）か切断で 2 秒後に再接続し、接続先も毎回解決し直す |
 | `text_writer_loop` | 0.2 秒ごとに `version` を見て、変わった `obs_text/*.txt` だけを書き換える |
 | `jacket_file_loop` | 曲が変わったら `obs_text/jacket.jpg` を差し替える |
+| `phase_loop` | 0.5 秒ごとに `update_phase()` を呼ぶ。時間の経過だけで変わる `phase`（Unknown が続いたらプレイ中）を反映して `version` を進める |
 | メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
 
 - **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
@@ -47,7 +48,8 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ### 画面とリザルト判定（壊しやすいところ）
 
 - `scene` は Overmax の生の値、`display_scene` は最後に認識できた Unknown 以外の画面。リザルト中かどうかは常に `display_scene.startswith("Result")` で判断する（認識が一瞬 Unknown になっても表示を保つため）。Python と HTML の両方で同じ条件を使っている
-- `Gameplay` に入った時点で前回のリザルトを消し、そのときの自己ベストを `baseline` として保存する
+- `phase`（`select`/`play`/`result`/`unknown`）は見出し用の大まかな状態（`_compute_phase`）。panel は `select` のとき見出しを CHOOSING にする。`Gameplay`/`Paused` ならすぐ `play`。Unknown は、直前が選曲画面なら `select_grace` 秒（`--select-grace`、既定 60、0 で無効）続いたら `play` にする。ユーザー環境ではプレイ画面を認識できないプレイがある一方、選曲画面でも 10〜60 秒認識が途切れることがある（実ログで確認）ので、短くすると選曲中に見出しが切り替わる
+- `phase` が `play` になった時点で前回のリザルトを消し、そのときの自己ベストを `baseline` として保存する。リザルトから選曲画面に戻ったときもリザルトと `baseline` を消す（プレイ画面を認識できなかった同じ譜面の再プレイに、前回の NEW RECORD を持ち越さないため）
 - リザルト画面で届く `rate` は**今回の結果**で、自己ベストではない。`_keep_previous_best` で BEST 欄を前の値のまま保つ。選曲画面で読んだ値には `best_known=True` をつける（0% は未プレイと分かっている）
 - `play_verified` は選曲画面でも届くので、リザルト画面のものだけを結果として扱う。`song_detected`/`context_updated` の rate もリザルト画面では結果として記録する（`play_verified` が来なくても RESULT を出すため）
 - NEW RECORD は次のどれかで成立する（`record_result`）: Overmax の `is_pb`、`baseline` より高い rate、同じリザルト画面で一度成立済み。更新したら `song.best_rate` も書き換える。判定理由はコンソールに出る

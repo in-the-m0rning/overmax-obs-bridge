@@ -145,6 +145,11 @@ def resolve_endpoint(args: argparse.Namespace) -> Tuple[str, int, str]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 CHART_KEYS = ("song_id", "mode", "diff")
+SELECT_SCENES = ("Freestyle", "Online", "OpenMatch", "LadderMatch")
+PLAY_SCENES = ("Gameplay", "Paused")
+# 選曲画面から Unknown がこの秒数続いたらプレイ中とみなす（プレイ画面を認識できなかったときの保険）。
+# 選曲画面でも 10〜60 秒ほど認識が途切れることがあるので、短くすると選曲中に見出しが切り替わってしまう
+DEFAULT_SELECT_GRACE = 60.0
 
 
 def chart_key(d: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
@@ -152,13 +157,18 @@ def chart_key(d: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
 
 
 class BridgeState:
-    def __init__(self) -> None:
+    def __init__(self, select_grace: float = DEFAULT_SELECT_GRACE) -> None:
         self._lock = threading.Lock()
+        self._now = time.monotonic  # テストで差し替えられるように
+        self.select_grace = select_grace
         self.connected = False
         self.overmax_url: Optional[str] = None
         self.scene = "Unknown"
         # 画面認識が一瞬 Unknown になっても表示が戻らないよう、最後に認識できた画面を覚えておく
         self.display_scene = "Unknown"
+        self.scene_since = self._now()
+        # 見出し用の大まかな状態: select（選曲中）/ play（プレイ中）/ result / unknown
+        self.phase = "unknown"
         self.song: Optional[Dict[str, Any]] = None
         self.result: Optional[Dict[str, Any]] = None
         # プレイ開始時点の自己ベスト（リザルトで NEW RECORD を判定する基準）
@@ -186,11 +196,48 @@ class BridgeState:
         with self._lock:
             if scene != self.scene:
                 self.scene = scene
+                self.scene_since = self._now()
                 if scene != "Unknown":
-                    if scene == "Gameplay" and self.display_scene != "Gameplay":
-                        self.result = None  # 次のプレイが始まったら前回リザルトを消す
-                        self.baseline = self._baseline_from_song()
+                    if scene in SELECT_SCENES and self.display_scene.startswith("Result"):
+                        # リザルトから選曲画面に戻ったら、そのプレイは終わり（同じ譜面の次のプレイに持ち越さない）
+                        self.result = None
+                        self.baseline = None
                     self.display_scene = scene
+                self._update_phase_locked()
+                self._touch()
+
+    def _compute_phase(self) -> str:
+        if self.display_scene.startswith("Result"):
+            return "result"
+        if self.scene in SELECT_SCENES:
+            return "select"
+        if self.scene in PLAY_SCENES:
+            return "play"
+        # Unknown: プレイ画面を認識できなかったプレイは、プレイ中もずっと Unknown になる。
+        # 選曲画面の途切れと見分けるため、一定時間続いたらプレイ中とみなす（select_grace が 0 ならしない）
+        if self.display_scene in SELECT_SCENES:
+            if self.select_grace > 0 and self._now() - self.scene_since >= self.select_grace:
+                return "play"
+            return "select"
+        if self.display_scene in PLAY_SCENES:
+            return "play"
+        return "unknown"
+
+    def _update_phase_locked(self) -> bool:
+        phase = self._compute_phase()
+        if phase == self.phase:
+            return False
+        if phase == "play":
+            # プレイが始まったら前回のリザルトを消し、そのときの自己ベストを NEW RECORD の基準にする
+            self.result = None
+            self.baseline = self._baseline_from_song()
+        self.phase = phase
+        return True
+
+    def update_phase(self) -> None:
+        """時間の経過だけで変わる phase（Unknown が続いたらプレイ中）を反映する。定期的に呼ぶ"""
+        with self._lock:
+            if self._update_phase_locked():
                 self._touch()
 
     def in_result(self) -> bool:
@@ -277,6 +324,7 @@ class BridgeState:
                 "overmax_url": self.overmax_url,
                 "scene": self.scene,
                 "display_scene": self.display_scene,
+                "phase": self.phase,
                 "song": dict(self.song) if self.song else None,
                 "result": dict(self.result) if self.result else None,
                 "version": self.version,
@@ -667,6 +715,12 @@ def jacket_file_loop(state: BridgeState, jackets: JacketStore, out_path: Optiona
         stop.wait(0.2)
 
 
+def phase_loop(state: BridgeState, stop: threading.Event) -> None:
+    while not stop.is_set():
+        state.update_phase()
+        stop.wait(0.5)
+
+
 def atomic_write_bytes(path: Path, data: bytes) -> bool:
     tmp = path.with_suffix(path.suffix + ".tmp")
     try:
@@ -764,11 +818,13 @@ def main() -> int:
                     help="ジャケット画像をネットから取得しない（jackets/ と jacket_cache/ にある画像だけ使う）")
     ap.add_argument("--jacket-url", default=DEFAULT_JACKET_URL,
                     help="ジャケット画像の取得元 URL（{song_id} が曲 ID に置き換わる）")
+    ap.add_argument("--select-grace", type=float, default=DEFAULT_SELECT_GRACE,
+                    help=f"選曲画面から画面認識が途切れてこの秒数たったらプレイ中とみなす（0 でしない。既定: {DEFAULT_SELECT_GRACE:g}）")
     ap.add_argument("--no-event-log", action="store_true",
                     help="受信したイベントを bridge_events.log に記録しない")
     args = ap.parse_args()
 
-    state = BridgeState()
+    state = BridgeState(select_grace=args.select_grace)
     stop = threading.Event()
     jackets = JacketStore(args.jacket_url, SCRIPT_DIR / "jacket_cache", SCRIPT_DIR / "jackets",
                           online=not args.no_jacket_download)
@@ -788,6 +844,7 @@ def main() -> int:
     out_dir = None if args.no_text else Path(args.text_dir)
     if out_dir is not None:
         threading.Thread(target=text_writer_loop, args=(state, out_dir, stop), daemon=True).start()
+    threading.Thread(target=phase_loop, args=(state, stop), daemon=True).start()
     threading.Thread(target=jacket_file_loop,
                      args=(state, jackets, out_dir / "jacket.jpg" if out_dir else None, stop),
                      daemon=True).start()

@@ -1094,6 +1094,10 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
 
 def run_ocr_test(image_path: str) -> int:
     """スクリーンショットを OCR して、読めた値と検証結果を表示する（読み取り位置の確認用）"""
+    if FROZEN and (result_ocr is None or not result_ocr.available()[0]):
+        print("exe 版では OCR を使えません。Python 版で実行してください\n"
+              "  py -3 overmax_obs_bridge.py --ocr-test <画像>")
+        return 1
     if result_ocr is None:
         print("result_ocr.py が見つかりません")
         return 1
@@ -1144,7 +1148,7 @@ def main() -> int:
     ap.add_argument("--no-event-log", action="store_true",
                     help="受信したイベントを bridge_events.log に記録しない")
     ap.add_argument("--records-csv", default=str(SCRIPT_DIR / "play_records.csv"),
-                    help="プレイ記録の CSV の保存先（既定: スクリプトと同じ場所の play_records.csv）")
+                    help="プレイ記録の CSV の保存先（既定: スクリプト（exe）と同じ場所の play_records.csv）")
     ap.add_argument("--no-record", action="store_true", help="プレイ記録を保存しない")
     ap.add_argument("--no-ocr", action="store_true",
                     help="リザルト画面の OCR をしない（Overmax から取れる列だけ記録する）")
@@ -1185,9 +1189,13 @@ def main() -> int:
     records_path = Path(args.records_csv)
     ocr_note = ""
     if not args.no_record:
-        reader, disabled_reason = None, ""
+        reader, disabled_reason, ocr_hint = None, "", ""
         if args.no_ocr:
             disabled_reason = "--no-ocr"
+        elif FROZEN and (result_ocr is None or not result_ocr.available()[0]):
+            # build_exe.bat は PyInstaller だけを入れた venv でビルドするので、exe には OCR のパッケージが入らない
+            disabled_reason = "exe 版では使えません"
+            ocr_hint = "OCR を使うときは Python 版（start_bridge.bat）で起動してください"
         elif result_ocr is None:
             disabled_reason = "result_ocr.py が見つかりません"
         else:
@@ -1196,6 +1204,7 @@ def main() -> int:
                 reader = result_ocr.ResultReader()
             else:
                 disabled_reason = why
+                ocr_hint = "py -3 -m pip install -r requirements-ocr.txt で OCR が使えます"
         ocr_note = ("OCR 有効（スコア・判定数・DJ POWER も記録）" if reader is not None else
                     f"OCR 無効（{disabled_reason}）→ Overmax から取れる列だけ記録")
         recorder = PlayRecorder(state, PlayRecordWriter(records_path), reader, args.ocr_window,
@@ -1212,8 +1221,8 @@ def main() -> int:
     if not args.no_record:
         log(f"  プレイ記録（CSV）    : {records_path.resolve()}")
         log(f"                         {ocr_note}")
-        if "未インストール" in ocr_note:
-            log("                         → py -3 -m pip install -r requirements-ocr.txt で OCR が使えます")
+        if ocr_hint:
+            log(f"                         → {ocr_hint}")
     log("  終了するには Ctrl+C")
 
     try:

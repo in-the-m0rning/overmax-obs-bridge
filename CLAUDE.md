@@ -13,6 +13,7 @@ Overmax (127.0.0.1:30110, SSE GET /events + JSON-RPC POST /rpc)
 ```
 
 - Python 3.8 以降・標準ライブラリのみ（`from __future__ import annotations` で 3.8 互換を保つ。外部パッケージは追加しない）
+  - 例外はプレイ記録の OCR（`result_ocr.py`）だけで、任意機能として `requirements-ocr.txt` のパッケージ（mss・Pillow・rapidocr-onnxruntime。Python 3.12 まで）を使う。パッケージが無くてもブリッジは動き、プレイ記録は Overmax から取れる列だけになる。OCR 以外の機能には外部パッケージを使わない
 - ビルド・lint・自動テストは無い。コメント・ログ・UI 文言はすべて日本語
 
 ## コマンド
@@ -20,18 +21,19 @@ Overmax (127.0.0.1:30110, SSE GET /events + JSON-RPC POST /rpc)
 ```sh
 py -3 overmax_obs_bridge.py                 # 起動（start_bridge.bat も同じ。py が無ければ python）
 py -3 overmax_obs_bridge.py --overmax-port 30110 --no-jacket-download --no-text
-py -3 -m py_compile overmax_obs_bridge.py   # 構文チェック（テストの代わり）
+py -3 overmax_obs_bridge.py --ocr-test a.jpg # リザルト画面のスクショを OCR して、読めた値と検証結果を表示（要 requirements-ocr.txt）
+py -3 -m py_compile overmax_obs_bridge.py result_ocr.py  # 構文チェック（テストの代わり）
 build_exe.bat                               # dist\overmax_obs_bridge.exe をビルド（PyInstaller を build\venv に入れて使う）
 curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ```
 
 - `overlay.html` / `panel.html` / `colors.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
-- **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く
+- **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く。`build\venv` には PyInstaller しか入れないので、exe 版では OCR が無効になる（`FROZEN` のときは起動時の表示と `--ocr-test` を exe 向けの案内にしている）
 - 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
 
 ## アーキテクチャ（`overmax_obs_bridge.py`）
 
-スレッド 5 本が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
+スレッド 6 本（`--no-record` のときは 5 本）が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
 
 | スレッド | 役割 |
 | --- | --- |
@@ -39,6 +41,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 | `text_writer_loop` | 0.2 秒ごとに `version` を見て、変わった `obs_text/*.txt` だけを書き換える |
 | `jacket_file_loop` | 曲が変わったら `obs_text/jacket.jpg` を差し替える |
 | `phase_loop` | 0.5 秒ごとに `update_phase()` を呼ぶ。時間の経過だけで変わる `phase`（Unknown が続いたらプレイ中）を反映して `version` を進める |
+| `PlayRecorder.run` | `result_seq` が変わったら（リザルト画面に入ったら）画面を OCR して、1 プレイ 1 行を `play_records.csv` に追記する。`--no-record` のときは起動しない |
 | メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
 
 - **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
@@ -57,6 +60,14 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - NEW RECORD は次のどれかで成立する（`record_result`）: Overmax の `is_pb`、`baseline` より高い rate、同じリザルト画面で一度成立済み。更新したら `song.best_rate` も書き換える。判定理由はコンソールに出る
 - Overmax は RATE 80% 未満（`MIN_VALID_RATE`）のリザルトを無効として扱い、リザルト画面で曲や rate を送らない（画面の切り替わりだけ届く）。そのため HTML 側は、譜面一致の結果が無くてもリザルト画面にいる間は RESULT を出す（`resultNoData`。panel は RATE 欄を「—」、overlay は「RESULT —」）。NEW RECORD の判定はできない
 
+### プレイ記録（`PlayRecorder` / `result_ocr.py`）
+
+- `result_seq` は `set_scene` で、`display_scene` が Result 以外（Unknown を除く）から Result に変わったときだけ 1 増える。起動直後にすでにリザルト画面だった場合（プレイを見ていない）は数えず、リザルト中に認識が一瞬 Unknown になっても二重に数えない
+- `PlayRecorder` は `record_snapshot()`（`seq`・楽曲・結果・`baseline` をロック内でまとめて取る）で状態を読む。リザルトから選曲画面に戻ると `result` と `baseline` が消えるので、記録にはリザルト画面にいる間に取ったスナップショットを使う（`prev_best_rate` は `baseline` から）
+- カウントアップ演出の途中の値を拾わないよう、`reconcile` に通った読み取りが 2 回続けて同じ（`stable_key`）になるまで 0.5 秒ごとに読み直す（最大 12 秒）。1 回しか通らなければ `ocr_status` に `;single_read`、読めなければ `failed:…` をつけ、そのときの画面を `ocr_failed/` に残す（最新 30 枚）
+- `result_ocr.py` の読み取り位置（`ROI` など）は 1920×1080 基準で、他の 16:9 の画面は拡大縮小して合わせる。`reconcile` は画面上の重複する値（MAX 100% と BREAK は 2 か所に出る、MAX 90%〜1% の合計は「MAX 1~90%」）で突き合わせ、1 つだけ読めない値はこの関係から補う。RATE・SCORE は判定の数から計算でき、食い違ったら記録は残して `warn:` をつける
+- `result_ocr.py` は標準ライブラリだけで import できるようにしておく（外部パッケージは関数の中で import し、そろっているかは `available()` が `importlib.util.find_spec` で確かめる）。トップレベルで import すると、パッケージが無いときに `result_ocr` ごと import に失敗し、「未インストール」ではなく「result_ocr.py が見つかりません」と表示されてしまう
+
 ### ジャケット（`JacketStore`）
 
 `jackets/{id}.jpg`（手動で置く差し替え）→ `jacket_cache/` → V-Archive からダウンロード の順に探す。取得に失敗した曲は 600 秒再試行しない。中身はマジックバイトで画像か確認する。
@@ -67,6 +78,8 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ### ファイル書き込み
 
 `atomic_write` / `atomic_write_bytes` は一時ファイル + `os.replace` で書き、失敗したら最大 5 回やり直す（OBS がファイルを開いていると Windows で置換に失敗するため）。出力ファイルは必ずこの関数で書く。
+
+例外は追記していく `play_records.csv` で、`PlayRecordWriter` が UTF-8（BOM 付き。Excel で文字化けしないため）で追記する。Excel で開いたままで書けないときは `play_records.pending.csv` に退避し、次に書けたときに元のファイルへ戻す。先頭行が `RECORD_COLUMNS` と違う既存のファイルは、日時つきの別名に移して新しく始める。
 
 ## フロントエンド（`overlay.html` / `panel.html`）
 
@@ -83,7 +96,9 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 楽曲の項目は `build_song` → `/state.json` → 各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら README の表も更新する。
 
+プレイ記録の列を増やすときは `RECORD_COLUMNS` と `PlayRecorder.build_row` に追加し、README の「記録される列」の表も更新する（列の構成が変わると、ユーザーの既存の CSV は別名に移される）。
+
 ## その他
 
 - `.gitattributes`: `*.bat` は CRLF、それ以外（py/html/md）は LF
-- `obs_text/`・`jacket_cache/`・`bridge_events.log*` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み
+- `obs_text/`・`jacket_cache/`・`bridge_events.log*`・`play_records*.csv`・`ocr_failed/` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み

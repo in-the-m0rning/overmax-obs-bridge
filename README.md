@@ -17,7 +17,7 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 - Windows 10 以降
 - Overmax v0.4.1 以降
 - Python 3.8 以降（OBS 表示だけなら追加パッケージ不要）。exe 版（[exe で動かす](#exe-で動かす)）を使うなら不要
-- プレイ記録にスコア・判定数・DJ POWER を入れたい場合のみ、追加パッケージ（[プレイ記録](#プレイ記録csv)を参照。Python 3.12 まで。exe 版では OCR は使えず、Overmax から取れる列だけ記録します）
+- プレイ記録にスコア・判定数・DJ POWER を入れたい場合のみ、追加パッケージ（[OCR の準備](#ocr-の準備)を参照。Python 3.12 まで。exe 版では使えません）
 
 ## セットアップ
 
@@ -41,7 +41,8 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
 - `overlay.html` / `panel.html` / `colors.css` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
-- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log` は exe と同じフォルダに作られます（読み込みもここから）
+- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv` は exe と同じフォルダに作られます（読み込みもここから）
+- exe 版ではリザルト画面の OCR を使えません（OCR のパッケージを exe に入れていないため）。プレイ記録は Overmax から取れる列（曲・譜面・RATE・NEW RECORD など）だけになり、起動時に `OCR 無効（exe 版では使えません）` と表示されます。スコア・判定数・DJ POWER も記録したいときは、[OCR の準備](#ocr-の準備)をして `start_bridge.bat` で Python から動かしてください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
 
 ## 配信レイアウト用パネル（`panel.html`）
@@ -170,7 +171,7 @@ RATE が 80% 未満のプレイは、Overmax が有効な結果として扱わ�
 py -3 -m pip install -r requirements-ocr.txt
 ```
 
-入れなくてもブリッジは動き、その場合は Overmax から取れる列だけを記録します（起動時に `OCR 無効` と表示されます）。
+入れなくてもブリッジは動き、その場合は Overmax から取れる列だけを記録します（起動時に `OCR 無効` と表示されます）。exe 版では OCR を使えないので、OCR を使うときは `start_bridge.bat`（Python）で起動してください。
 
 - ゲームは **1920×1080 のボーダーレス（またはウィンドウ）** を想定しています。ウィンドウ名 `DJMAX RESPECT V` を探してその画面をキャプチャし、見つからなければメインモニター全体を使います（`--ocr-window` で名前を変更できます）。16:9 であれば別の解像度でも読めるはずですが、確認しているのは 1920×1080 だけです
 - キャプチャは画面に映っているものをそのまま読むので、**リザルト画面の上に他のウィンドウや OBS が重なっていると読めません**。Steam オーバーレイの FPS 表示などが数字に重なっていても読めなくなります

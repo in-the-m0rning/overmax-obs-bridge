@@ -23,6 +23,10 @@
   --diff-mx: #f30052;   /* MAXIMUM */
   --diff-sc: #3d67ff;   /* SC */
   --diff-other: #888888;
+
+  /* panel の BEST / RATE 欄の見出し（MAX COMBO と PERFECT PLAY） */
+  --best-mc: #48eeab;   /* MAX COMBO */
+  --best-pp: #ff043c;   /* PERFECT PLAY（100.00%） */
 }
 
 /* ── ボタン数 ───────────────────────────── */
@@ -31,6 +35,10 @@
 [data-mode="5B"] { --c: var(--mode-5b); }
 [data-mode="6B"] { --c: var(--mode-6b); }
 [data-mode="8B"] { --c: var(--mode-8b); }
+
+/* ── BEST / RATE 欄の見出し（panel のみ） ─────────── */
+[data-best="mc"] { --c: var(--best-mc); }
+[data-best="pp"] { --c: var(--best-pp); }
 
 /* ── 難易度 ─────────────────────────────── */
 [data-diff]      { --c: var(--diff-other); }

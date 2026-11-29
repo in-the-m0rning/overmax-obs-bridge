@@ -71,8 +71,9 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
 - 2 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。片方を変えたらもう片方も合わせる
 - **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと。DLC は `[data-dlc="VE5"]` の完全一致で 1 パック 1 行。先頭の `[data-dlc]`（灰色）が既定で、同じ詳細度なので後に書いた個別の行が勝つ。DJMAX のパックの色は、選曲画面のカテゴリ帯の実測値（Overmax の `docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md`）。コラボと TRIBUTE・64514 はゲームでは共通色なので、パックごとに選んだ色にしている。新しいパックが出たら、`DLC_FULL_NAMES`（表示名）と `colors.css`（色）の両方に追加する
+- panel の BEST / RATE 欄（`#best`）は、縁取りと影をボタン数・難易度のバッジと同じ（黒の縁取り・白い影・高さ 30px）にしている。表示中の値が 100.00% なら `data-best="pp"`、MAX COMBO なら `"mc"` をつけ、見出しの地を `--c`（`--best-pp` / `--best-mc`）で塗る。PERFECT PLAY が優先。どちらのときも `.crown` クラスで見出しの左に王冠（インライン SVG、`fill: currentColor` なので `ink()` の文字色になる）を出す。王冠は `colors=0` でも出る。resultNoData（「—」）や未プレイではどちらもつけない。overlay には同じ欄が無い
 - `colors=0` の意味は 2 つの HTML で違う。panel は属性をつけず、変更前の見た目（アクセント色 1 色＋枠線）に戻る。overlay はボタン数と DLC だけを灰色に戻し、難易度は変更前と同じく色分けする
-- `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰め、それでも入らなければ `MAX COMBO` を `MC` に縮める
+- `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰める
 - 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
 - 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない
 

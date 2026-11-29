@@ -15,10 +15,11 @@
     best=0                       自己ベスト（BEST）欄を出さない（リザルト画面の RATE は出る）
     result=0                     リザルト画面で結果を表示しない
     jacket=0                     ジャケット画像を表示しない
-    colors=0                     収録DLC・ボタン数・難易度を色分けしない（アクセント色 1 色と枠線の表示）
+    colors=0                     収録DLC・ボタン数・難易度・BEST 欄の見出しを色分けしない（アクセント色 1 色と枠線の表示。王冠は出る）
     debug=1                      未接続・未検出のときに状態を表示
 
   収録DLC・ボタン数・難易度の色は colors.css で変更できます（overlay.html と共通）。
+  BEST / RATE 欄の見出しは MAX COMBO なら --best-mc、PERFECT PLAY（100.00%）なら --best-pp の色になり、王冠のマークがつきます。
 -->
 <link rel="stylesheet" href="/colors.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -95,19 +96,21 @@
   #floor { margin-left: 6px; font-size: 18px; font-weight: 700; color: var(--sub); }
   #floor:empty { display: none; }
 
-  /* 自己ベスト: 下の段の右端。見出し（白地）と値を横に並べ、色付きの影 */
+  /* 自己ベスト: 下の段の右端。見出し（白地）と値を横に並べる。
+     縁取りと影はボタン数・難易度のバッジと同じ（黒の縁取り・背後に白いカード） */
   #best {
-    margin-left: auto; flex: 0 0 auto; height: 34px; box-sizing: border-box;
+    margin-left: auto; flex: 0 0 auto; height: 30px; box-sizing: border-box;
     display: flex; flex-direction: row; align-items: stretch;
-    border: 2px solid var(--line); background: var(--well); box-shadow: 4px 4px 0 0 var(--accent); white-space: nowrap;
+    border: 2px solid var(--ink); background: var(--well); box-shadow: 3px 3px 0 0 var(--line); white-space: nowrap;
   }
   #best .h {
-    display: flex; flex-direction: column; justify-content: center; padding: 0 7px;
+    display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 0 7px;
     background: var(--line); color: var(--ink);
-    font-size: 12px; font-weight: 700; line-height: 1.1; letter-spacing: .08em;
+    font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .08em;
   }
-  #best-mark { font-size: 9px; letter-spacing: .04em; }
-  #best-mark:empty { display: none; }
+  /* MAX COMBO の王冠（見出しの左）。色は見出しの文字色（currentColor）と同じ */
+  #best-crown { width: 17px; height: 14px; flex: 0 0 auto; fill: currentColor; }
+  #best:not(.crown) #best-crown { display: none; }
   #best .v { display: flex; align-items: center; padding: 0 9px; font-size: 24px; font-weight: 700; line-height: 1; }
   body.no-best #best { display: none; }
 
@@ -117,6 +120,8 @@
     background: var(--c, var(--accent)); color: var(--ink);
     border-color: var(--ink); box-shadow: 3px 3px 0 0 var(--line);
   }
+  /* BEST（リザルト画面では RATE）が MAX COMBO / PERFECT PLAY のときは、見出しの地をその色にする */
+  #best[data-best] .h { background: var(--c); }
 
   /* 下の段が入りきらない譜面だけ、段階的に詰める（fitChart） */
   .chart.tight { gap: 8px; }
@@ -148,7 +153,7 @@
         <span id="mode"></span>
         <span id="diff"></span>
         <span id="level"><span id="lv"></span><span id="floor"></span></span>
-        <span id="best"><span class="h"><span id="best-label">BEST</span><span id="best-mark"></span></span><span class="v" id="best-value"></span></span>
+        <span id="best"><span class="h"><svg id="best-crown" viewBox="0 0 24 20" aria-hidden="true"><circle cx="2.2" cy="5" r="2"/><circle cx="12" cy="2.2" r="2"/><circle cx="21.8" cy="5" r="2"/><path d="M2.6 6.4 7.4 10.6 12 4 16.6 10.6 21.4 6.4 19.6 15.2H4.4Z"/><rect x="4.4" y="16.6" width="15.2" height="3"/></svg><span id="best-label">BEST</span></span><span class="v" id="best-value"></span></span>
       </div>
     </div>
   </div>
@@ -203,15 +208,11 @@
     }
   }
 
-  // 下の段がはみ出すときは、まず全体を詰め、それでも足りなければ MAX COMBO を MC に縮める
+  // 下の段がはみ出すときは、全体を詰める
   function fitChart() {
-    const row = document.querySelector(".chart"), mark = $("best-mark");
-    const over = () => row.scrollWidth > row.clientWidth + 1;
+    const row = document.querySelector(".chart");
     row.classList.remove("tight");
-    if (mark.textContent === "MC") mark.textContent = "MAX COMBO";
-    if (!over()) return;
-    row.classList.add("tight");
-    if (over() && mark.textContent) mark.textContent = "MC";
+    if (row.scrollWidth > row.clientWidth + 1) row.classList.add("tight");
   }
 
   // 地の色の明るさから、黒と白のうちコントラストが高い方を文字色にする（overlay.html と同じ処理）
@@ -283,22 +284,28 @@
     $("lv").textContent = s.level != null ? "Lv. " + s.level : "";
     $("floor").textContent = s.floor_name ? "(" + s.floor_name + ")" : "";
 
-    // 下の段の右端: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO なら見出しの下に表示
+    // 下の段の右端: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO なら見出しの左に王冠
+    let shown = null;  // 色分けと王冠に使う、表示中の値と MAX COMBO かどうか
     if (showResult) {
+      shown = { rate: r.rate, mc: r.is_max_combo };
       $("best-label").textContent = "RATE";
       $("best-value").textContent = pct(r.rate);
-      $("best-mark").textContent = r.is_max_combo ? "MAX COMBO" : "";
     } else if (resultNoData) {
       // 今回の RATE は分からないので「—」
       $("best-label").textContent = "RATE";
       $("best-value").textContent = "—";
-      $("best-mark").textContent = "";
     } else {
+      shown = { rate: s.best_rate, mc: s.is_max_combo };
       $("best-label").textContent = "BEST";
       $("best-value").textContent = pct(s.best_rate);
-      $("best-mark").textContent = s.best_rate != null && s.is_max_combo ? "MAX COMBO" : "";
     }
     document.body.classList.toggle("no-best", !showResult && !resultNoData && !opt.best);
+    // 100.00% は PERFECT PLAY（pp）、MAX COMBO は mc。見出しの地の色は colors.css の --best-pp / --best-mc
+    const kind = !shown || typeof shown.rate !== "number" ? "" : (shown.rate >= 99.995 ? "pp" : (shown.mc ? "mc" : ""));
+    const bestBox = $("best");
+    bestBox.classList.toggle("crown", kind !== "");  // PERFECT PLAY も MAX COMBO なので王冠を出す
+    if (opt.colors && kind) bestBox.dataset.best = kind; else delete bestBox.dataset.best;
+    ink(bestBox.querySelector(".h"));  // 見出しの文字色（と王冠の色）を地の色に合わせて黒か白に
 
     setJacket(s.song_id);
     const key = [s.song_id, s.mode, s.diff].join("|");

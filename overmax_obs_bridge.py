@@ -94,6 +94,16 @@ def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+def make_output_safe() -> None:
+    """出力をファイルやパイプにリダイレクトすると文字コードが cp932 などになり、⚙ のような文字で print が
+    例外を出す（ログを出したスレッドごと止まり、Overmax に再接続しなくなる）。表せない文字は ? にして出力を続ける"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError, OSError):  # 出力先が無い（None）・reconfigure の無いストリーム
+            pass
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Overmax エンドポイントの解決
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1095,7 +1105,8 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
 def run_ocr_test(image_path: str) -> int:
     """スクリーンショットを OCR して、読めた値と検証結果を表示する（読み取り位置の確認用）"""
     if FROZEN and (result_ocr is None or not result_ocr.available()[0]):
-        print("exe 版では OCR を使えません。Python 版で実行してください\n"
+        print("この exe には OCR が入っていません。Python 3.8〜3.12 のある PC で build_exe.bat を実行して"
+              "作り直すか、Python 版で実行してください\n"
               "  py -3 overmax_obs_bridge.py --ocr-test <画像>")
         return 1
     if result_ocr is None:
@@ -1116,7 +1127,7 @@ def run_ocr_test(image_path: str) -> int:
     print(f"画像: {image_path}  ({im.width}x{im.height}, 読み取り {time.time() - started:.1f} 秒)")
     for label, value in zip(result_ocr.JUDGE_LABELS, reading["judge"]):
         print(f"  {label:<8}: {value}")
-    for key in ("center_max100", "center_max1_90", "top_break", "best_combo", "rate", "score",
+    for key in ("ring_max100", "ring_max1_90", "ring_break", "best_combo", "rate", "score",
                 "dj_power", "dj_class_point", "speed", "new_record_band"):
         print(f"  {key:<15}: {reading[key]}")
     good, status, rec = result_ocr.reconcile(reading)
@@ -1127,6 +1138,7 @@ def run_ocr_test(image_path: str) -> int:
 
 
 def main() -> int:
+    make_output_safe()
     ap = argparse.ArgumentParser(description="Overmax の楽曲情報を OBS に表示するためのブリッジ")
     ap.add_argument("--overmax-dir", help="overmax.exe のあるフォルダ（ポータブル版）。"
                     "省略時は %%LOCALAPPDATA%%\\Overmax などを自動探索")
@@ -1193,9 +1205,10 @@ def main() -> int:
         if args.no_ocr:
             disabled_reason = "--no-ocr"
         elif FROZEN and (result_ocr is None or not result_ocr.available()[0]):
-            # build_exe.bat は PyInstaller だけを入れた venv でビルドするので、exe には OCR のパッケージが入らない
-            disabled_reason = "exe 版では使えません"
-            ocr_hint = "OCR を使うときは Python 版（start_bridge.bat）で起動してください"
+            # build_exe.bat で OCR のパッケージを入れられなかった（Python 3.13 以降でビルドしたなど）exe
+            disabled_reason = "この exe には OCR が入っていません"
+            ocr_hint = ("Python 3.8〜3.12 のある PC で build_exe.bat を実行して作り直すか、"
+                        "Python 版（start_bridge.bat）で起動してください")
         elif result_ocr is None:
             disabled_reason = "result_ocr.py が見つかりません"
         else:

@@ -23,12 +23,12 @@ py -3 overmax_obs_bridge.py                 # 起動（start_bridge.bat も同�
 py -3 overmax_obs_bridge.py --overmax-port 30110 --no-jacket-download --no-text
 py -3 overmax_obs_bridge.py --ocr-test a.jpg # リザルト画面のスクショを OCR して、読めた値と検証結果を表示（要 requirements-ocr.txt）
 py -3 -m py_compile overmax_obs_bridge.py result_ocr.py  # 構文チェック（テストの代わり）
-build_exe.bat                               # dist\overmax_obs_bridge.exe をビルド（PyInstaller を build\venv に入れて使う）
+build_exe.bat                               # dist\overmax_obs_bridge.exe をビルド（PyInstaller と OCR のパッケージを build\venv に入れて使う）
 curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ```
 
 - `overlay.html` / `panel.html` / `colors.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
-- **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く。`build\venv` には PyInstaller しか入れないので、exe 版では OCR が無効になる（`FROZEN` のときは起動時の表示と `--ocr-test` を exe 向けの案内にしている）
+- **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く。`build_exe.bat` は `build\venv` に `requirements-ocr.txt` も入れ、`--collect-all rapidocr_onnxruntime`（パッケージ内の OCR モデルと設定ファイル）をつけて OCR ごと exe に入れる（約 100 MB）。rapidocr-onnxruntime は Python 3.8〜3.12 なので、バッチは `py -3.12`〜`-3.8` を優先して venv を作る。入れられなかったら警告を出して OCR なしでビルドし、その exe は起動時と `--ocr-test` で「この exe には OCR が入っていません」と案内する（`FROZEN` のときの分岐）。OCR 入りの exe の確認は、`--ocr-test` の出力が Python 版と一致するかで見る
 - 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
 
 ## アーキテクチャ（`overmax_obs_bridge.py`）
@@ -49,6 +49,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - **DLC の表示名**: `build_song` の `dlc_name` は `DLC_FULL_NAMES`（コード → 省略しない正式名の対応表）→ `cache/dlcs.json`（`endpoint_candidates()` と同じ候補から読む）→ コードの順で決める。V-Archive の名前は一部が省略形（`EMOTIONAL S.` など）なので、対応表が優先。新しいパックが出たら対応表に追加する
 - **楽曲情報**: SSE の context（`song_id`/`mode`/`diff`/`rate` など）に RPC `get_song_info` の結果（曲名・作曲者・dlc・`patterns[]` の level と `floor_name`）を `build_song` で合わせる。RPC 結果は song_id ごとにキャッシュ。Overmax は RPC エラーを HTTP 500 + JSON で返す
 - **譜面の同一性**は `(song_id, mode, diff)`（`chart_key`）。別の譜面に移るとリザルトを消す
+- **ログ**は `log()`（print）。出力をファイルやパイプにリダイレクトすると cp932 になり、⚙ などで `UnicodeEncodeError` が出てログを出したスレッドごと止まる（Overmax に再接続しなくなった）ので、`main()` の最初の `make_output_safe()` で表せない文字を `?` にしている。exe は環境変数 `PYTHONUTF8` を無視するので、exe で確かめるときも cp932 になる
 
 ### 画面とリザルト判定（壊しやすいところ）
 
@@ -65,7 +66,9 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - `result_seq` は `set_scene` で、`display_scene` が Result 以外（Unknown を除く）から Result に変わったときだけ 1 増える。起動直後にすでにリザルト画面だった場合（プレイを見ていない）は数えず、リザルト中に認識が一瞬 Unknown になっても二重に数えない
 - `PlayRecorder` は `record_snapshot()`（`seq`・楽曲・結果・`baseline` をロック内でまとめて取る）で状態を読む。リザルトから選曲画面に戻ると `result` と `baseline` が消えるので、記録にはリザルト画面にいる間に取ったスナップショットを使う（`prev_best_rate` は `baseline` から）
 - カウントアップ演出の途中の値を拾わないよう、`reconcile` に通った読み取りが 2 回続けて同じ（`stable_key`）になるまで 0.5 秒ごとに読み直す（最大 12 秒）。1 回しか通らなければ `ocr_status` に `;single_read`、読めなければ `failed:…` をつけ、そのときの画面を `ocr_failed/` に残す（最新 30 枚）
-- `result_ocr.py` の読み取り位置（`ROI` など）は 1920×1080 基準で、他の 16:9 の画面は拡大縮小して合わせる。`reconcile` は画面上の重複する値（MAX 100% と BREAK は 2 か所に出る、MAX 90%〜1% の合計は「MAX 1~90%」）で突き合わせ、1 つだけ読めない値はこの関係から補う。RATE・SCORE は判定の数から計算でき、食い違ったら記録は残して `warn:` をつける
+- `result_ocr.py` の読み取り位置（`ROI` など）は 1920×1080 基準で、他の 16:9 の画面は拡大縮小して合わせる。
+- リングの周りの数字（MAX 100% / MAX 1~90% / BREAK / BEST COMBO）は判定数の割合で位置が変わる。決まった位置で読むと別の見出しの数字を拾う（4B の画面で MAX 100% の位置に MAX 1~90% があった）ので、`RING_AREA` を文字検出（`use_det=True`）して見出しを探し（`_find_ring_labels`、RATE の `91.90%` などと取り違えないよう小数点を含む文字は除く）、見出しのすぐ上の色のついた列だけを読む（`_number_above`。1 桁の数字は広い範囲のままだと読めない）。見出しが見つからない値は None にして突き合わせを省く。BEST COMBO だけは必須の値なので、見つからなければ決まった位置（`ROI["best_combo"]`）で読む
+- `reconcile` は画面上の重複する値（MAX 100% と BREAK は左の判定欄とリングの周りの 2 か所に出る、MAX 90%〜1% の合計は「MAX 1~90%」）で突き合わせ、1 つだけ読めない値はこの関係から補う。RATE・SCORE は判定の数から計算でき、食い違ったら記録は残して `warn:` をつける
 - `result_ocr.py` は標準ライブラリだけで import できるようにしておく（外部パッケージは関数の中で import し、そろっているかは `available()` が `importlib.util.find_spec` で確かめる）。トップレベルで import すると、パッケージが無いときに `result_ocr` ごと import に失敗し、「未インストール」ではなく「result_ocr.py が見つかりません」と表示されてしまう
 
 ### ジャケット（`JacketStore`）

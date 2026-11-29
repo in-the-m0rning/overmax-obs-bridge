@@ -31,10 +31,7 @@ JUDGE_WEIGHTS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 1, 0]
 JUDGE_ROW_X = (340, 428)
 JUDGE_ROW_Y0, JUDGE_ROW_STEP, JUDGE_ROW_HALF = 296, 30, 16  # 1 行目の中心 Y、行間、行の高さの半分
 ROI = {
-    "center_max100": (600, 352, 705, 395),   # 輪の左の「MAX 100%」件数
-    "center_max1_90": (1220, 352, 1320, 395),  # 輪の右の「MAX 1~90%」件数
-    "top_break": (1100, 168, 1175, 212),     # 輪の右上の BREAK 件数
-    "best_combo": (1110, 534, 1230, 575),
+    "best_combo": (1110, 534, 1230, 575),  # BEST COMBO の見出しが見つからなかったときだけ使う
     "rate": (895, 603, 1025, 645),
     "score": (780, 708, 1145, 805),
     "dj_power": (910, 905, 1040, 948),
@@ -43,6 +40,21 @@ ROI = {
 }
 NEW_RECORD_BAND = (760, 852, 1160, 892)
 NEW_RECORD_RATIO = 0.78  # 帯の中のオレンジ画素の割合（リザルト画面では約 0.86、それ以外はほぼ 0）
+
+# リングの周りの数字（MAX 100% / MAX 1~90% / BREAK / BEST COMBO）は、判定数の割合で位置が変わる。
+# そこでこの範囲を文字検出して見出しを探し、見出しのすぐ上にある数字を読む
+RING_AREA = (465, 140, 1450, 640)
+RING_LABELS = (  # (読み取り結果のキー, 見出しの文字（空白を除いて大文字）に当てはめる正規表現)。上から順に試す
+    ("best_combo", re.compile(r"COMB|OMBO")),
+    ("ring_max1_90", re.compile(r"1\D?9[0O]%|MAX1\D?9[0O]")),
+    ("ring_max100", re.compile(r"1[0O]{2}%|MAX1[0O]{2}")),
+    ("ring_break", re.compile(r"REAK|BREA")),  # 光の演出で一部が隠れることがある（実測: REAK）
+)
+RING_NUMBER_TOP = 42  # 数字の欄は見出しの上端からこの高さの範囲
+RING_NUMBER_PAD = 30  # 数字は見出しの左寄せか右寄せなので、左右に余裕を持たせる
+# 数字は色つき（黄・ピンク・赤・金）で背景は灰色。1 桁の数字は広い範囲のままだと読めない（実測: MAX 1~90% の 1）ので、
+# 彩度（RGB の最大 - 最小）がこれより高い画素のある列に絞って読む
+RING_DIGIT_SAT = 80
 
 # 前処理の組み合わせ（拡大率, 方式）。複数の読み取り結果を多数決にして、暗い行の取りこぼしを減らす
 VARIANTS = ((4, "rgb"), (3, "rgb"), (4, "max_inv"))
@@ -204,6 +216,39 @@ class ResultReader:
         top = max(votes.values())
         return next(t for t in order if votes[t] == top)  # 同数なら先に読めた方（最も素直な前処理）
 
+    def _find_ring_labels(self, im) -> Dict[str, Tuple[int, int, int, int]]:
+        """リングの周りの見出しを文字検出で探し、{キー: 見出しの枠（1920x1080 基準）} を返す"""
+        import numpy as np
+        x0, y0 = RING_AREA[0], RING_AREA[1]
+        engine = self._get_engine()
+        with self._lock:
+            res, _ = engine(np.array(im.crop(RING_AREA)), use_det=True, use_cls=False, use_rec=True)
+        found: Dict[str, Tuple[float, Tuple[int, int, int, int]]] = {}
+        for box, text, score in res or []:
+            t = re.sub(r"\s", "", str(text)).upper()
+            if "." in t or "．" in t:  # RATE（91.90% / 100.00% など）を見出しと取り違えない
+                continue
+            for key, pattern in RING_LABELS:
+                if pattern.search(t):
+                    xs, ys = [p[0] for p in box], [p[1] for p in box]
+                    rect = (int(min(xs)) + x0, int(min(ys)) + y0, int(max(xs)) + x0, int(max(ys)) + y0)
+                    if key not in found or float(score) > found[key][0]:
+                        found[key] = (float(score), rect)
+                    break
+        return {key: rect for key, (_, rect) in found.items()}
+
+    @staticmethod
+    def _number_above(im, label: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
+        """見出しのすぐ上にある数字の範囲。色のついた列（数字）があればそこに絞る"""
+        import numpy as np
+        left, top, right, _ = label
+        box = (left - RING_NUMBER_PAD, top - RING_NUMBER_TOP, right + RING_NUMBER_PAD, top - 1)
+        a = np.asarray(im.crop(box), dtype=np.int16)[:-4]  # 下端は見出しの帯の縁がかかるので除く
+        cols = np.where(((a.max(axis=2) - a.min(axis=2)) > RING_DIGIT_SAT).sum(axis=0) >= 3)[0]
+        if len(cols) == 0:
+            return box
+        return box[0] + int(cols.min()) - 10, box[1], box[0] + int(cols.max()) + 10, box[3]
+
     @staticmethod
     def _band_is_new_record(im) -> bool:
         import numpy as np
@@ -231,12 +276,21 @@ class ResultReader:
             cy = JUDGE_ROW_Y0 + JUDGE_ROW_STEP * i
             box = (JUDGE_ROW_X[0], cy - JUDGE_ROW_HALF, JUDGE_ROW_X[1], cy + JUDGE_ROW_HALF)
             judge.append(to_int(self._read_field(im, box, "count")))
+        labels = self._find_ring_labels(im)
+
+        def ring(key: str) -> Optional[int]:
+            # 見出しが見つからなければ None（決まった位置を読むと、別の見出しの数字を拾ってしまうことがある）
+            return to_int(self._read_field(im, self._number_above(im, labels[key]), "count")) if key in labels else None
+
+        best_combo = ring("best_combo")
+        if best_combo is None:
+            best_combo = to_int(self._read_field(im, ROI["best_combo"], "count"))
         return {
             "judge": judge,
-            "center_max100": to_int(self._read_field(im, ROI["center_max100"], "count")),
-            "center_max1_90": to_int(self._read_field(im, ROI["center_max1_90"], "count")),
-            "top_break": to_int(self._read_field(im, ROI["top_break"], "count")),
-            "best_combo": to_int(self._read_field(im, ROI["best_combo"], "count")),
+            "ring_max100": ring("ring_max100"),
+            "ring_max1_90": ring("ring_max1_90"),
+            "ring_break": ring("ring_break"),
+            "best_combo": best_combo,
             "rate": to_float(self._read_field(im, ROI["rate"], "rate")),
             "score": to_int(self._read_field(im, ROI["score"], "score")),
             "dj_power": to_float(self._read_field(im, ROI["dj_power"], "dj_power")),
@@ -254,8 +308,9 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
               ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
     """読み取り結果を画面上の重複する値で突き合わせる。戻り値は (採用できるか, 状態の説明, 確定した値)。
 
-    ・MAX 100% と BREAK は画面の 2 か所に出る。MAX 90%〜1% の合計は「MAX 1~90%」と一致する。
-      どれか 1 つだけ読めなかったときは、この関係から補う。
+    ・MAX 100% と BREAK は画面の 2 か所（左の判定欄とリングの周り）に出る。MAX 90%〜1% の合計は
+      リングの周りの「MAX 1~90%」と一致する。どれか 1 つだけ読めなかったときは、この関係から補う。
+      リングの周りの見出しが見つからなかった値は None で、突き合わせをしない。
     ・Rate は判定の加重平均、SCORE は Rate×10000 の切り捨てで、どちらも判定の数から計算できる
       （2 枚のスクリーンショットで確認）。食い違っても記録は残し、状態に warn を付ける
       （ゲーム側の仕様差で誤って捨てないため）。
@@ -267,7 +322,7 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
         return False, f"failed:{reason}", None
 
     # MAX 100% / BREAK は 2 か所の読み取りを突き合わせる
-    for idx, other_key in ((0, "center_max100"), (11, "top_break")):
+    for idx, other_key in ((0, "ring_max100"), (11, "ring_break")):
         other = reading.get(other_key)
         if j[idx] is None and other is not None:
             j[idx] = other
@@ -277,7 +332,7 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
 
     # MAX 90%〜1% の合計は「MAX 1~90%」と一致する
     mid = j[1:11]
-    c190 = reading.get("center_max1_90")
+    c190 = reading.get("ring_max1_90")
     unknown = [i for i, v in enumerate(mid) if v is None]
     if c190 is not None:
         if len(unknown) == 1:

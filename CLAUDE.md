@@ -27,7 +27,7 @@ build_exe.bat                               # dist\overmax_obs_bridge.exe をビ
 curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ```
 
-- `overlay.html` / `panel.html` / `colors.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
+- `overlay.html` / `panel.html` / `panel_vertical.html` / `colors.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
 - **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く。`build_exe.bat` は `build\venv` に `requirements-ocr.txt` も入れ、`--collect-all rapidocr_onnxruntime`（パッケージ内の OCR モデルと設定ファイル）をつけて OCR ごと exe に入れる（約 100 MB）。rapidocr-onnxruntime は Python 3.8〜3.12 なので、バッチは `py -3.12`〜`-3.8` を優先して venv を作る。入れられなかったら警告を出して OCR なしでビルドし、その exe は起動時と `--ocr-test` で「この exe には OCR が入っていません」と案内する（`FROZEN` のときの分岐）。OCR 入りの exe の確認は、`--ocr-test` の出力が Python 版と一致するかで見る
 - 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
 
@@ -42,7 +42,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 | `jacket_file_loop` | 曲が変わったら `obs_text/jacket.jpg` を差し替える |
 | `phase_loop` | 0.5 秒ごとに `update_phase()` を呼ぶ。時間の経過だけで変わる `phase`（Unknown が続いたらプレイ中）を反映して `version` を進める |
 | `PlayRecorder.run` | `result_seq` が変わったら（リザルト画面に入ったら）画面を OCR して、1 プレイ 1 行を `play_records.csv` に追記する。`--no-record` のときは起動しない |
-| メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
+| メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/panel-vertical`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
 
 - **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
 - **接続先の解決**: `endpoint_candidates()` が `--overmax-dir`、`OVERMAX_DATA_DIR`、`%LOCALAPPDATA%\Overmax`、スクリプトのフォルダ、カレントの `cache/ipc_endpoint.json` を候補にし、更新日時が一番新しいものを使う。ポータブル版の Overmax（overmax.exe の横に cache/ がある）は `--overmax-dir` を指定しないと見つからない（接続は既定ポート 30110 で成功してしまうので気づきにくい）
@@ -84,14 +84,15 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 例外は追記していく `play_records.csv` で、`PlayRecordWriter` が UTF-8（BOM 付き。Excel で文字化けしないため）で追記する。Excel で開いたままで書けないときは `play_records.pending.csv` に退避し、次に書けたときに元のファイルへ戻す。先頭行が `RECORD_COLUMNS` と違う既存のファイルは、日時つきの別名に移して新しく始める。
 
-## フロントエンド（`overlay.html` / `panel.html`）
+## フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html`）
 
 - フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
-- 2 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。片方を変えたらもう片方も合わせる
+- 3 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの定数 `TITLE_MAX`/`TITLE_MIN` だけ）で、CSS の大きさだけが違う
 - **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと。DLC は `[data-dlc="VE5"]` の完全一致で 1 パック 1 行。先頭の `[data-dlc]`（灰色）が既定で、同じ詳細度なので後に書いた個別の行が勝つ。DJMAX のパックの色は、選曲画面のカテゴリ帯の実測値（Overmax の `docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md`）。コラボと TRIBUTE・64514 はゲームでは共通色なので、パックごとに選んだ色にしている。新しいパックが出たら、`DLC_FULL_NAMES`（表示名）と `colors.css`（色）の両方に追加する
 - panel の BEST / RATE 欄（`#best`）は、縁取りと影をボタン数・難易度のバッジと同じ（黒の縁取り・白い影・高さ 30px）にしている。表示中の値が 100.00% なら `data-best="pp"`、MAX COMBO なら `"mc"` をつけ、見出しの地を `--c`（`--best-pp` / `--best-mc`）で塗る。PERFECT PLAY が優先。どちらのときも `.crown` クラスで見出しの左に王冠（インライン SVG、`fill: currentColor` なので `ink()` の文字色になる）を出す。王冠は `colors=0` でも出る。resultNoData（「—」）や未プレイではどちらもつけない。overlay には同じ欄が無い
 - `colors=0` の意味は 2 つの HTML で違う。panel は属性をつけず、変更前の見た目（アクセント色 1 色＋枠線）に戻る。overlay はボタン数と DLC だけを灰色に戻し、難易度は変更前と同じく色分けする
 - `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰める
+- `panel_vertical.html` は配信レイアウトの縦画面（1080×1920）の楽曲情報パネル（1040×260・X20/Y20）用で、ソースは 1040×280・X20/Y0。縦画面の見出しタグは枠の上辺にまたがる（キャンバスの Y6）ので、ソースを 20px 上に広げ、上 17px をキャンバスの地（`--canvas` #161618）、次の 3px を枠の上辺の線で塗って、見出しレイヤーの静的な NOW PLAYING を覆う（OBS では見出しレイヤーより上に置く）。タグの位置・大きさは縦・見出しレイヤーと同じ（`top: 6px; left: 16px`、20px）。レイアウト側の寸法が変わったらここも合わせる
 - 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
 - 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない
 

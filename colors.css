@@ -1,5 +1,5 @@
 /*
-  色分けの設定（overlay.html と panel.html で共通。ブリッジが /colors.css として配信）
+  色分けの設定（overlay.html・panel.html・panel_vertical.html で共通。ブリッジが /colors.css として配信）
 
   ボタン数・難易度・収録DLC のバッジの色を決めます。
   色を書き換えて保存し、OBS でソースを右クリック→「更新」すると反映されます。

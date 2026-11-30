@@ -1084,7 +1084,9 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
                 self._send_file(html_path or resource_file("overlay.html"))
             elif path in ("/panel", "/panel.html"):  # 配信レイアウト用の楽曲情報パネル
                 self._send_file(resource_file("panel.html"))
-            elif path == "/colors.css":  # ボタン数・難易度・DLC の色分け（両方の HTML で共通）
+            elif path in ("/panel-vertical", "/panel_vertical.html"):  # 縦画面（デュアルフォーマット）用の楽曲情報パネル
+                self._send_file(resource_file("panel_vertical.html"))
+            elif path == "/colors.css":  # ボタン数・難易度・DLC の色分け（すべての HTML で共通）
                 self._send_file(resource_file("colors.css"), "text/css; charset=utf-8")
             elif path == "/state.json":
                 body = json.dumps(state.snapshot(), ensure_ascii=False).encode("utf-8")
@@ -1227,6 +1229,7 @@ def main() -> int:
     log("Overmax → OBS ブリッジを起動しました")
     log(f"  ブラウザソースの URL : http://127.0.0.1:{args.port}/")
     log(f"  配信レイアウト用     : http://127.0.0.1:{args.port}/panel  （692×216、X24 / Y840）")
+    log(f"  縦画面レイアウト用   : http://127.0.0.1:{args.port}/panel-vertical  （1040×280、X20 / Y0）")
     log(f"  ジャケットだけ表示   : http://127.0.0.1:{args.port}/?view=jacket")
     log(f"  状態確認用 JSON      : http://127.0.0.1:{args.port}/state.json")
     if out_dir is not None:

@@ -46,6 +46,7 @@ build\venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --con
   --distpath "%~dp0dist" --workpath "%~dp0build\pyinstaller" --specpath "%~dp0build" ^
   --add-data "%~dp0overlay.html;." ^
   --add-data "%~dp0panel.html;." ^
+  --add-data "%~dp0panel_vertical.html;." ^
   --add-data "%~dp0colors.css;." ^
   %OCR_OPTS% ^
   "%~dp0overmax_obs_bridge.py" || goto :error

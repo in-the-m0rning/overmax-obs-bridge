@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Overmax 楽曲情報パネル（DJMAX Twitch配信レイアウト・縦画面用）</title>
+<!--
+  「DJMAX Twitch配信レイアウト」の縦画面（Twitch デュアルフォーマット、キャンバス 1080 × 1920）の
+  楽曲情報パネル（1040 × 260、位置 X20・Y20）を置き換えるブラウザソースです。
+  OBS: ブラウザソース URL http://127.0.0.1:30250/panel-vertical ／ 幅 1040 ・高さ 280 ／ 位置 X20・Y0
+       縦・見出しレイヤーより上に置く
+
+  縦画面の見出しタグは枠の上辺にまたがっている（Y6）ので、ソースは枠より 20px 上から始まります。
+    ・上から 17px … キャンバスの地の色（#161618）。見出しレイヤーの「NOW PLAYING」を隠す
+    ・次の 3px    … 枠の上辺の線（#F4F4F0）
+    ・残りの 260px … パネル本体（不透明。背景画像の [楽曲タイトル] などの仮テキストを隠す）
+  見出しタグ（CHOOSING / NOW PLAYING / RESULT / NEW RECORD!）は、見出しレイヤーのタグと同じ位置・大きさで描きます。
+  枠の左右と下の線、色付きの影は背景画像側のものがそのまま見えます。
+
+  URL パラメータ（panel と同じ）
+    palette=pop|lime|pink|cyan   配色（レイアウトの palette と同じものを指定。既定 pop）
+    accent=6EE7F2                アクセント色を直接指定する場合（# なし）
+    best=0                       自己ベスト（BEST）欄を出さない（リザルト画面の RATE は出る）
+    result=0                     リザルト画面で結果を表示しない
+    jacket=0                     ジャケット画像を表示しない
+    colors=0                     収録DLC・ボタン数・難易度・BEST 欄の見出しを色分けしない（アクセント色 1 色と枠線の表示。王冠は出る）
+    debug=1                      未接続・未検出のときに状態を表示
+
+  収録DLC・ボタン数・難易度の色は colors.css で変更できます（overlay.html・panel.html と共通）。
+  BEST / RATE 欄の見出しは MAX COMBO なら --best-mc、PERFECT PLAY（100.00%）なら --best-pp の色になり、王冠のマークがつきます。
+-->
+<link rel="stylesheet" href="/colors.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@500;700&family=Noto+Sans+JP:wght@500;700;900&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --accent: #6EE7F2;   /* NOW PLAYING パネルの色（pop / cyan） */
+    --hot: #FF8AD8;      /* NEW RECORD のときのタグの色 */
+    --canvas: #161618;   /* レイアウトの地の色（枠の外側） */
+    --panel: #232326;
+    --well: #2E2E33;
+    --line: #F4F4F0;
+    --text: #F4F4F0;
+    --sub: #B9B9B3;
+    --ink: #111111;
+    --jp: "Noto Sans JP", "Noto Sans KR", "Yu Gothic UI", "Malgun Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
+    --grot: "Space Grotesk", "Noto Sans JP", "Noto Sans CJK JP", "Segoe UI", sans-serif;
+    --black: "Archivo Black", "Arial Black", "Segoe UI Black", sans-serif;
+  }
+  html, body { margin: 0; padding: 0; width: 1040px; height: 280px; overflow: hidden; background: transparent; }
+  body { position: relative; font-family: var(--grot); color: var(--text); }
+
+  /* 枠の上の余白（キャンバスの地）と、枠の上辺の線。見出しレイヤーの静的なタグを覆い隠す */
+  #above { position: absolute; left: 0; top: 0; width: 1040px; height: 17px; background: var(--canvas); }
+  #edge { position: absolute; left: 0; top: 17px; width: 1040px; height: 3px; background: var(--line); }
+
+  #panel {
+    position: absolute; left: 0; top: 20px; width: 1040px; height: 260px; box-sizing: border-box;
+    padding: 36px 24px 24px 24px; background: var(--panel);
+    display: flex; flex-direction: row; align-items: flex-start; gap: 24px;
+  }
+
+  /* 枠の上辺にまたがる傾いたタグ（縦・見出しレイヤーの NOW PLAYING と同じ位置・大きさ） */
+  #tag {
+    position: absolute; top: 6px; left: 16px; z-index: 2; padding: 3px 12px;
+    background: var(--accent); color: var(--ink); border: 3px solid var(--ink);
+    box-shadow: 4px 4px 0 0 var(--line); transform: rotate(-2deg);
+    font-family: var(--black); font-size: 20px; line-height: 1.2; letter-spacing: .04em; white-space: nowrap;
+  }
+  #tag.pb { background: var(--hot); animation: wobble 1.4s ease-in-out infinite; }
+  @keyframes wobble { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(-4deg) translateY(-1px); } }
+
+  /* ジャケット 200 × 200 */
+  #jacket-box {
+    position: relative; width: 200px; height: 200px; flex: 0 0 200px; box-sizing: border-box;
+    border: 3px solid var(--line); background: var(--well); overflow: hidden;
+  }
+  #jacket { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .35s ease; }
+  #jacket.ok { opacity: 1; }
+
+  /* 曲情報（パネル右端まで使う） */
+  #info { flex: 1 1 auto; min-width: 0; height: 200px; display: flex; flex-direction: column; justify-content: space-between; }
+  #info.swap { animation: swap .4s cubic-bezier(.2, 1.6, .4, 1); }
+  @keyframes swap { from { opacity: 0; transform: translate(-10px, 5px); } to { opacity: 1; transform: none; } }
+  .top { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+  #pack {
+    max-width: 100%; box-sizing: border-box; padding: 2px 10px; border: 2px solid var(--line);
+    font-family: var(--jp); font-size: 18px; font-weight: 700; line-height: 1.4;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #pack:empty { visibility: hidden; }
+  #title { width: 100%; font-family: var(--jp); font-size: 44px; font-weight: 900; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist { width: 100%; min-height: 36px; font-family: var(--jp); font-size: 26px; font-weight: 500; line-height: 1.4; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 下の段: ボタン数・難易度・レベル（非公式難易度）・自己ベスト */
+  .chart { display: flex; flex-direction: row; align-items: center; gap: 16px; min-height: 48px; }
+  #mode {
+    display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 14px;
+    background: var(--accent); color: var(--ink); border: 3px solid var(--ink); box-shadow: 4px 4px 0 0 var(--line);
+    font-family: var(--black); font-size: 24px; letter-spacing: .02em; white-space: nowrap;
+  }
+  #diff {
+    display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 14px;
+    border: 3px solid var(--line); font-size: 22px; font-weight: 700; letter-spacing: .04em; white-space: nowrap;
+  }
+  #level { display: inline-flex; align-items: baseline; white-space: nowrap; }
+  #lv { font-family: var(--black); font-size: 38px; line-height: 1; letter-spacing: .01em; }
+  /* 公式レベルの右に V-Archive 非公式難易度を括弧つきで */
+  #floor { margin-left: 8px; font-size: 26px; font-weight: 700; color: var(--sub); }
+  #floor:empty { display: none; }
+
+  /* 自己ベスト: 下の段の右端。見出し（白地）と値を横に並べる。
+     縁取りと影はボタン数・難易度のバッジと同じ（黒の縁取り・背後に白いカード） */
+  #best {
+    margin-left: auto; flex: 0 0 auto; height: 44px; box-sizing: border-box;
+    display: flex; flex-direction: row; align-items: stretch;
+    border: 3px solid var(--ink); background: var(--well); box-shadow: 4px 4px 0 0 var(--line); white-space: nowrap;
+  }
+  #best .h {
+    display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 0 10px;
+    background: var(--line); color: var(--ink);
+    font-size: 16px; font-weight: 700; line-height: 1; letter-spacing: .08em;
+  }
+  /* MAX COMBO の王冠（見出しの左）。色は見出しの文字色（currentColor）と同じ */
+  #best-crown { width: 24px; height: 20px; flex: 0 0 auto; fill: currentColor; }
+  #best:not(.crown) #best-crown { display: none; }
+  #best .v { display: flex; align-items: center; padding: 0 12px; font-size: 34px; font-weight: 700; line-height: 1; }
+  body.no-best #best { display: none; }
+
+  /* 色分け: colors.css が data-* 属性から --c を決める。属性が無いとき（colors=0）は上の見た目のまま。
+     文字色は JS（ink）が地の明るさに合わせて黒か白にする */
+  #mode[data-mode], #diff[data-diff], #pack[data-dlc] {
+    background: var(--c, var(--accent)); color: var(--ink);
+    border-color: var(--ink); box-shadow: 4px 4px 0 0 var(--line);
+  }
+  #pack[data-dlc] { box-shadow: 3px 3px 0 0 var(--line); }
+  /* BEST（リザルト画面では RATE）が MAX COMBO / PERFECT PLAY のときは、見出しの地をその色にする */
+  #best[data-best] .h { background: var(--c); }
+
+  /* 下の段が入りきらない譜面だけ、段階的に詰める（fitChart） */
+  .chart.tight { gap: 10px; }
+  .chart.tight #mode, .chart.tight #diff { padding: 0 10px; }
+  .chart.tight #diff { letter-spacing: .01em; }
+  .chart.tight #lv { font-size: 33px; }
+  .chart.tight #floor { margin-left: 5px; font-size: 22px; }
+  .chart.tight #best .h { padding: 0 7px; }
+  .chart.tight #best .v { padding: 0 9px; font-size: 30px; }
+
+  /* 曲が未検出のとき */
+  body.idle .chart > * { visibility: hidden; }
+  #title.idle { font-weight: 700; color: var(--sub); }
+
+  #status { position: absolute; right: 8px; bottom: 4px; font-size: 14px; color: var(--sub); display: none; }
+</style>
+</head>
+<body class="idle">
+  <div id="above"></div>
+  <div id="edge"></div>
+  <div id="panel">
+    <div id="jacket-box"><img id="jacket" alt=""></div>
+    <div id="info">
+      <div class="top">
+        <span id="pack"></span>
+        <div id="title" class="idle">選曲中…</div>
+        <div id="artist"></div>
+      </div>
+      <div class="chart">
+        <span id="mode"></span>
+        <span id="diff"></span>
+        <span id="level"><span id="lv"></span><span id="floor"></span></span>
+        <span id="best"><span class="h"><svg id="best-crown" viewBox="0 0 24 20" aria-hidden="true"><circle cx="2.2" cy="5" r="2"/><circle cx="12" cy="2.2" r="2"/><circle cx="21.8" cy="5" r="2"/><path d="M2.6 6.4 7.4 10.6 12 4 16.6 10.6 21.4 6.4 19.6 15.2H4.4Z"/><rect x="4.4" y="16.6" width="15.2" height="3"/></svg><span id="best-label">BEST</span></span><span class="v" id="best-value"></span></span>
+      </div>
+    </div>
+    <div id="status"></div>
+  </div>
+  <div id="tag">NOW PLAYING</div>
+
+<script>
+(() => {
+  // 描画の処理は panel.html と同じ（大きさだけが違う）。片方を変えたらもう片方も合わせる
+  const q = new URLSearchParams(location.search);
+  // レイアウトの palette と同じ配色（NOW PLAYING パネルの色）。pop は 3 色使いで、このパネルは cyan
+  const LIME = "#C5F04A", PINK = "#FF8AD8", CYAN = "#6EE7F2";
+  const PALETTES = { pop: CYAN, lime: LIME, pink: PINK, cyan: CYAN };
+  const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
+  const accent = hex(q.get("accent")) || PALETTES[q.get("palette")] || CYAN;
+  const root = document.documentElement.style;
+  root.setProperty("--accent", accent);
+  root.setProperty("--hot", accent.toUpperCase() === PINK ? LIME : PINK);
+
+  const opt = {
+    best: q.get("best") !== "0",
+    result: q.get("result") !== "0",
+    jacket: q.get("jacket") !== "0",
+    colors: q.get("colors") !== "0",
+    debug: q.get("debug") === "1",
+    poll: Math.max(150, Number(q.get("poll")) || 400),
+  };
+
+  const TITLE_MAX = 44, TITLE_MIN = 26;  // 曲名の文字の大きさ（長い曲名はここまで縮める）
+  const DIFF_NAMES = { NM: "NORMAL", HD: "HARD", MX: "MAXIMUM", SC: "SC" };
+  const $ = id => document.getElementById(id);
+  const title = $("title"), jacketImg = $("jacket");
+  const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");
+
+  let lastVersion = -1, lastKey = "", jacketId = null;
+
+  function setJacket(songId) {
+    if (songId === jacketId) return;
+    jacketId = songId;
+    if (!opt.jacket || songId == null) { jacketImg.classList.remove("ok"); return; }
+    const src = "/jacket/" + songId + ".jpg";
+    const pre = new Image();
+    pre.onload = () => { if (jacketId === songId) { jacketImg.src = src; jacketImg.classList.add("ok"); } };
+    pre.onerror = () => { if (jacketId === songId) jacketImg.classList.remove("ok"); };
+    pre.src = src;
+  }
+
+  function fitTitle() {
+    // 長いタイトルは TITLE_MAX → TITLE_MIN まで縮めてから省略記号
+    let size = TITLE_MAX;
+    title.style.fontSize = size + "px";
+    while (title.scrollWidth > title.clientWidth + 1 && size > TITLE_MIN) {
+      size -= 1;
+      title.style.fontSize = size + "px";
+    }
+  }
+
+  // 下の段がはみ出すときは、全体を詰める
+  function fitChart() {
+    const row = document.querySelector(".chart");
+    row.classList.remove("tight");
+    if (row.scrollWidth > row.clientWidth + 1) row.classList.add("tight");
+  }
+
+  // 地の色の明るさから、黒と白のうちコントラストが高い方を文字色にする（overlay.html・panel.html と同じ処理）
+  function ink(el) {
+    const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+    if (!m || m.length < 3) return;
+    const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const l = 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
+    el.style.color = (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111" : "#fff";
+  }
+
+  // data-mode などに値をつけ、colors.css の色で塗る。colors=0 か値が無いときは元の見た目
+  function paint(el, key, value) {
+    if (opt.colors && value) { el.dataset[key] = value; ink(el); }
+    else { delete el.dataset[key]; el.style.color = ""; }
+  }
+
+  function setStatus(msg) {
+    const el = $("status");
+    el.textContent = msg;
+    el.style.display = opt.debug && msg ? "block" : "none";
+  }
+
+  function restart(el) { el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); }
+
+  function render(st) {
+    const s = st.song;
+    setStatus(!st.connected ? "Overmax 未接続" : (!s ? "楽曲を検出待ち" : ""));
+
+    if (!s) {
+      document.body.classList.add("idle");
+      $("tag").textContent = st.phase === "select" ? "CHOOSING" : "NOW PLAYING";
+      $("tag").classList.remove("pb");
+      $("pack").textContent = "";
+      paint($("pack"), "dlc", null);
+      title.textContent = "選曲中…";
+      title.classList.add("idle");
+      title.style.fontSize = TITLE_MAX + "px";
+      $("artist").textContent = "";
+      setJacket(null);
+      lastKey = "";
+      return;
+    }
+    document.body.classList.remove("idle");
+
+    // タグ: 選曲中は CHOOSING、プレイ中は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD（色が変わって揺れる）
+    // 選曲中かどうかはブリッジの phase で判断する（プレイ画面を認識できない環境でも、Unknown が続けばプレイ中になる）
+    const r = st.result;
+    // 画面認識が一瞬 Unknown になっても、最後に認識した画面（display_scene）で判断する
+    const inResult = String(st.display_scene || st.scene || "").startsWith("Result");
+    const showResult = opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff;
+    // RATE が 80% 未満のプレイは Overmax が結果を送らないので、リザルト画面にいるだけで見出しを RESULT にする
+    const resultNoData = opt.result && inResult && !showResult;
+    $("tag").textContent = showResult ? (r.is_pb ? "NEW RECORD!" : "RESULT") : (resultNoData ? "RESULT" : (st.phase === "select" ? "CHOOSING" : "NOW PLAYING"));
+    $("tag").classList.toggle("pb", !!(showResult && r.is_pb));
+
+    $("pack").textContent = s.dlc_name || s.dlc || "";
+    title.textContent = s.title || "";
+    title.classList.remove("idle");
+    $("artist").textContent = s.composer || "";
+    $("mode").textContent = s.mode || "";
+    $("diff").textContent = DIFF_NAMES[s.diff] || s.diff || "";
+    // 色分け（収録DLC はシリーズごと、ボタン数・難易度は値ごと。色は colors.css）
+    paint($("pack"), "dlc", s.dlc);
+    paint($("mode"), "mode", s.mode);
+    paint($("diff"), "diff", s.diff);
+
+    // 公式レベル + 括弧つきの V-Archive 非公式難易度（無い譜面では括弧ごと出さない）
+    $("lv").textContent = s.level != null ? "Lv. " + s.level : "";
+    $("floor").textContent = s.floor_name ? "(" + s.floor_name + ")" : "";
+
+    // 下の段の右端: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO なら見出しの左に王冠
+    let shown = null;  // 色分けと王冠に使う、表示中の値と MAX COMBO かどうか
+    if (showResult) {
+      shown = { rate: r.rate, mc: r.is_max_combo };
+      $("best-label").textContent = "RATE";
+      $("best-value").textContent = pct(r.rate);
+    } else if (resultNoData) {
+      // 今回の RATE は分からないので「—」
+      $("best-label").textContent = "RATE";
+      $("best-value").textContent = "—";
+    } else {
+      shown = { rate: s.best_rate, mc: s.is_max_combo };
+      $("best-label").textContent = "BEST";
+      $("best-value").textContent = pct(s.best_rate);
+    }
+    document.body.classList.toggle("no-best", !showResult && !resultNoData && !opt.best);
+    // 100.00% は PERFECT PLAY（pp）、MAX COMBO は mc。見出しの地の色は colors.css の --best-pp / --best-mc
+    const kind = !shown || typeof shown.rate !== "number" ? "" : (shown.rate >= 99.995 ? "pp" : (shown.mc ? "mc" : ""));
+    const bestBox = $("best");
+    bestBox.classList.toggle("crown", kind !== "");  // PERFECT PLAY も MAX COMBO なので王冠を出す
+    if (opt.colors && kind) bestBox.dataset.best = kind; else delete bestBox.dataset.best;
+    ink(bestBox.querySelector(".h"));  // 見出しの文字色（と王冠の色）を地の色に合わせて黒か白に
+
+    setJacket(s.song_id);
+    const key = [s.song_id, s.mode, s.diff].join("|");
+    if (key !== lastKey) restart($("info"));
+    lastKey = key;
+    fitTitle();
+    fitChart();
+  }
+
+  async function tick() {
+    try {
+      const res = await fetch("/state.json", { cache: "no-store" });
+      const st = await res.json();
+      if (st.version !== lastVersion) {
+        lastVersion = st.version;
+        render(st);
+      }
+    } catch (e) {
+      lastVersion = -1;
+      setStatus("ブリッジに接続できません");
+    } finally {
+      setTimeout(tick, opt.poll);
+    }
+  }
+  // Web フォントの読み込み後にタイトル幅を測り直す
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (lastKey) { fitTitle(); fitChart(); } });
+  tick();
+})();
+</script>
+</body>
+</html>

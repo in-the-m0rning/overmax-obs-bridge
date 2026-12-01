@@ -6,6 +6,9 @@ BEST COMBO・DJ POWER などを読み取ります。overmax_obs_bridge.py から
 
 必要なパッケージ（無くてもブリッジ本体は動き、Overmax から取れる列だけ記録します）:
   py -3 -m pip install -r requirements-ocr.txt
+
+NEW RECORD のリザルト画面のスクリーンショット（grab_game / encode_png）は標準ライブラリだけで撮るので、
+このパッケージが無くても使えます。
 """
 
 from __future__ import annotations
@@ -13,7 +16,9 @@ from __future__ import annotations
 import ctypes
 import importlib.util
 import re
+import struct
 import threading
+import zlib
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -163,6 +168,102 @@ def capture_game(title: str = DEFAULT_WINDOW_TITLE):
             region = sct.monitors[1]
         shot = sct.grab(region)
     return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# スクリーンショット（NEW RECORD のリザルト画面の保存用）
+# OCR のパッケージが無くても撮れるよう、標準ライブラリだけで撮って PNG にする（撮り方は mss と同じ GDI の BitBlt）
+# ─────────────────────────────────────────────────────────────────────────────
+
+class _BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [("biSize", ctypes.c_uint32), ("biWidth", ctypes.c_int32), ("biHeight", ctypes.c_int32),
+                ("biPlanes", ctypes.c_uint16), ("biBitCount", ctypes.c_uint16),
+                ("biCompression", ctypes.c_uint32), ("biSizeImage", ctypes.c_uint32),
+                ("biXPelsPerMeter", ctypes.c_int32), ("biYPelsPerMeter", ctypes.c_int32),
+                ("biClrUsed", ctypes.c_uint32), ("biClrImportant", ctypes.c_uint32)]
+
+
+class _BITMAPINFO(ctypes.Structure):
+    _fields_ = [("bmiHeader", _BITMAPINFOHEADER), ("bmiColors", ctypes.c_uint32 * 3)]
+
+
+_gdi_cache = None
+
+
+def _gdi():
+    """(user32, gdi32)。ハンドルが 64 ビットでも切り詰められないよう型を指定する。
+    find_game_rect が使う ctypes.windll.user32 の設定と混ざらないよう、別に読み込む"""
+    global _gdi_cache
+    if _gdi_cache is None:
+        vp, i = ctypes.c_void_p, ctypes.c_int
+        user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+        for func, restype, argtypes in (
+            (user32.GetWindowDC, vp, [vp]),
+            (user32.ReleaseDC, i, [vp, vp]),
+            (user32.GetSystemMetrics, i, [i]),
+            (gdi32.CreateCompatibleDC, vp, [vp]),
+            (gdi32.CreateCompatibleBitmap, vp, [vp, i, i]),
+            (gdi32.SelectObject, vp, [vp, vp]),
+            (gdi32.BitBlt, i, [vp, i, i, i, i, vp, i, i, ctypes.c_uint32]),
+            (gdi32.GetDIBits, i, [vp, vp, ctypes.c_uint, ctypes.c_uint, vp, vp, ctypes.c_uint]),
+            (gdi32.DeleteObject, i, [vp]),
+            (gdi32.DeleteDC, i, [vp]),
+        ):
+            func.restype, func.argtypes = restype, argtypes
+        _gdi_cache = (user32, gdi32)
+    return _gdi_cache
+
+
+def grab_game(title: str = DEFAULT_WINDOW_TITLE) -> Tuple[int, int, bytes]:
+    """ゲーム画面を撮り、(幅, 高さ, 上の行からの BGRA の画素) を返す。ウィンドウが見つからなければプライマリモニター全体"""
+    _make_dpi_aware()
+    user32, gdi32 = _gdi()
+    rect = find_game_rect(title)
+    if rect:
+        left, top, width, height = rect
+    else:
+        left, top, width, height = 0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    srcdc = user32.GetWindowDC(None)
+    if not srcdc:
+        raise OSError("画面の DC を取得できませんでした")
+    memdc = gdi32.CreateCompatibleDC(srcdc)
+    bmp = gdi32.CreateCompatibleBitmap(srcdc, width, height)
+    try:
+        if not memdc or not bmp:
+            raise OSError("キャプチャ用のビットマップを作れませんでした")
+        old = gdi32.SelectObject(memdc, bmp)
+        copied = gdi32.BitBlt(memdc, 0, 0, width, height, srcdc, left, top, 0x00CC0020 | 0x40000000)  # SRCCOPY | CAPTUREBLT
+        gdi32.SelectObject(memdc, old)  # GetDIBits の前に DC から外しておく
+        if not copied:
+            raise OSError("画面をコピーできませんでした（BitBlt）")
+        bmi = _BITMAPINFO()
+        h = bmi.bmiHeader
+        h.biSize, h.biWidth, h.biHeight = ctypes.sizeof(_BITMAPINFOHEADER), width, -height  # 負の高さ = 上の行から
+        h.biPlanes, h.biBitCount, h.biCompression = 1, 32, 0  # BI_RGB
+        buf = ctypes.create_string_buffer(width * height * 4)
+        if gdi32.GetDIBits(memdc, bmp, 0, height, buf, ctypes.byref(bmi), 0) != height:  # DIB_RGB_COLORS
+            raise OSError("画素を取り出せませんでした（GetDIBits）")
+        return width, height, buf.raw
+    finally:
+        if bmp:
+            gdi32.DeleteObject(bmp)
+        if memdc:
+            gdi32.DeleteDC(memdc)
+        user32.ReleaseDC(None, srcdc)
+
+
+def encode_png(width: int, height: int, bgra: bytes) -> bytes:
+    """grab_game の画素を PNG（RGB・フィルターなし）にする"""
+    rgb = bytearray(width * height * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = bgra[2::4], bgra[1::4], bgra[0::4]
+    stride, view = width * 3, memoryview(rgb)
+    raw = b"".join(b"\x00" + view[y * stride:(y + 1) * stride] for y in range(height))  # 各行の先頭はフィルターの種類（0）
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)  # 8 ビット・RGB
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

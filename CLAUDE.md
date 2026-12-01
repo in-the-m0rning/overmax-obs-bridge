@@ -13,7 +13,7 @@ Overmax (127.0.0.1:30110, SSE GET /events + JSON-RPC POST /rpc)
 ```
 
 - Python 3.8 以降・標準ライブラリのみ（`from __future__ import annotations` で 3.8 互換を保つ。外部パッケージは追加しない）
-  - 例外はプレイ記録の OCR（`result_ocr.py`）だけで、任意機能として `requirements-ocr.txt` のパッケージ（mss・Pillow・rapidocr-onnxruntime。Python 3.12 まで）を使う。パッケージが無くてもブリッジは動き、プレイ記録は Overmax から取れる列だけになる。OCR 以外の機能には外部パッケージを使わない
+  - 例外はプレイ記録の OCR（`result_ocr.py`）だけで、任意機能として `requirements-ocr.txt` のパッケージ（mss・Pillow・rapidocr-onnxruntime。Python 3.12 まで）を使う。パッケージが無くてもブリッジは動き、プレイ記録は Overmax から取れる列だけになる。OCR 以外の機能には外部パッケージを使わない（NEW RECORD のスクリーンショットも、mss・Pillow ではなく ctypes の GDI と zlib で撮って PNG にしている）
 - ビルド・lint・自動テストは無い。コメント・ログ・UI 文言はすべて日本語
 
 ## コマンド
@@ -33,7 +33,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## アーキテクチャ（`overmax_obs_bridge.py`）
 
-スレッド 6 本（`--no-record` のときは 5 本）が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
+スレッド 6 本（`--no-record` と `--no-screenshot` の両方のときは 5 本）が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
 
 | スレッド | 役割 |
 | --- | --- |
@@ -41,7 +41,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 | `text_writer_loop` | 0.2 秒ごとに `version` を見て、変わった `obs_text/*.txt` だけを書き換える |
 | `jacket_file_loop` | 曲が変わったら `obs_text/jacket.jpg` を差し替える |
 | `phase_loop` | 0.5 秒ごとに `update_phase()` を呼ぶ。時間の経過だけで変わる `phase`（Unknown が続いたらプレイ中）を反映して `version` を進める |
-| `PlayRecorder.run` | `result_seq` が変わったら（リザルト画面に入ったら）画面を OCR して、1 プレイ 1 行を `play_records.csv` に追記する。`--no-record` のときは起動しない |
+| `PlayRecorder.run` | `result_seq` が変わったら（リザルト画面に入ったら）画面を OCR して、1 プレイ 1 行を `play_records.csv` に追記する。NEW RECORD ならリザルト画面を `screenshots/` に保存する。`--no-record` と `--no-screenshot` の両方のときは起動しない |
 | メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/panel-vertical`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
 
 - **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
@@ -69,6 +69,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - `result_ocr.py` の読み取り位置（`ROI` など）は 1920×1080 基準で、他の 16:9 の画面は拡大縮小して合わせる。
 - リングの周りの数字（MAX 100% / MAX 1~90% / BREAK / BEST COMBO）は判定数の割合で位置が変わる。決まった位置で読むと別の見出しの数字を拾う（4B の画面で MAX 100% の位置に MAX 1~90% があった）ので、`RING_AREA` を文字検出（`use_det=True`）して見出しを探し（`_find_ring_labels`、RATE の `91.90%` などと取り違えないよう小数点を含む文字は除く）、見出しのすぐ上の色のついた列だけを読む（`_number_above`。1 桁の数字は広い範囲のままだと読めない）。見出しが見つからない値は None にして突き合わせを省く。BEST COMBO だけは必須の値なので、見つからなければ決まった位置（`ROI["best_combo"]`）で読む
 - `reconcile` は画面上の重複する値（MAX 100% と BREAK は左の判定欄とリングの周りの 2 か所に出る、MAX 90%〜1% の合計は「MAX 1~90%」）で突き合わせ、1 つだけ読めない値はこの関係から補う。RATE・SCORE は判定の数から計算でき、食い違ったら記録は残して `warn:` をつける
+- **NEW RECORD のスクリーンショット**: `_record_play` は読み取りが済んだ時点でリザルト画面を撮っておき（`_grab_shot`。OCR が 2 回続けて同じ値を読めたら直後、それ以外は入ってから `SHOT_MIN_DELAY` 秒後）、`build_row` の `is_new_record`（CSV と同じ判定）が立ったときだけ `_save_shot` で PNG にして保存する。`display_scene` は認識が途切れてもリザルトのままなので、暗転などを撮らないよう生の `scene` が Result のときだけ撮る（`record_snapshot` の `scene`）。撮影は `result_ocr.grab_game`（ctypes の GDI。mss と同じ BitBlt）、PNG 化は `result_ocr.encode_png`（zlib）で、OCR のパッケージが無くても `--no-ocr` でも動く。`--no-record` のときは `writer` が None で、OCR も使わずにスクリーンショットだけ撮る
 - `result_ocr.py` は標準ライブラリだけで import できるようにしておく（外部パッケージは関数の中で import し、そろっているかは `available()` が `importlib.util.find_spec` で確かめる）。トップレベルで import すると、パッケージが無いときに `result_ocr` ごと import に失敗し、「未インストール」ではなく「result_ocr.py が見つかりません」と表示されてしまう
 
 ### ジャケット（`JacketStore`）
@@ -105,4 +106,4 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ## その他
 
 - `.gitattributes`: `*.bat` は CRLF、それ以外（py/html/md）は LF
-- `obs_text/`・`jacket_cache/`・`bridge_events.log*`・`play_records*.csv`・`ocr_failed/` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み
+- `obs_text/`・`jacket_cache/`・`bridge_events.log*`・`play_records*.csv`・`ocr_failed/`・`screenshots/` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み

@@ -19,6 +19,7 @@ Overmax の IPC は SSE 応答に CORS ヘッダーを付けないため、OBS �
 HTML と JSON を配信することでその問題を回避します。
 
   4. プレイ記録:        play_records.csv                  (リザルト画面に入るたびに 1 プレイ 1 行で追記)
+  5. スクリーンショット: screenshots/*.png                (NEW RECORD のときのリザルト画面)
 
 必要なもの: Python 3.8 以降（追加パッケージ不要）
 プレイ記録にスコア・判定数・DJ POWER を入れる場合のみ requirements-ocr.txt のパッケージが必要（result_ocr.py）
@@ -35,6 +36,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -288,6 +290,7 @@ class BridgeState:
             return {
                 "seq": self.result_seq,
                 "in_result": self.display_scene.startswith("Result"),
+                "scene": self.scene,  # Overmax の生の値（認識が途切れていると Unknown）
                 "entered_ms": self.result_entered_ms,
                 "song": dict(self.song) if self.song else None,
                 "result": dict(self.result) if self.result else None,
@@ -678,22 +681,34 @@ class PlayRecordWriter:
         return self.path
 
 
+def filename_part(text: str, limit: int = 80) -> str:
+    """ファイル名に使えない文字（\\ / : * ? " < > | と制御文字）を _ にして、長すぎる分を切る"""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", text).strip()[:limit].strip()
+
+
 class PlayRecorder:
-    """リザルト画面に入るたびに、画面を OCR して 1 プレイ分の記録を CSV に追記するスレッド"""
+    """リザルト画面に入るたびに、画面を OCR して 1 プレイ分の記録を CSV に追記し、
+    NEW RECORD ならそのリザルト画面のスクリーンショットを保存するスレッド"""
 
     FIRST_DELAY = 1.0   # リザルト画面に入ってから最初に読むまでの待ち（秒）
     INTERVAL = 0.5      # 読み直しの間隔（カウントアップ演出が終わるのを待つため、同じ値が 2 回続くまで読む）
     MAX_WAIT = 12.0     # この時間で読み切れなければ諦める
     FAILED_KEEP = 30    # 読み取りに失敗したときの画像を残す枚数
+    # スクリーンショットは、OCR で同じ値を 2 回続けて読めたらその直後に撮る。それ以外（OCR を使わない・読めなかった）は、
+    # カウントアップ演出の途中を撮らないよう、リザルト画面に入ってからこの秒数より後に撮る
+    SHOT_MIN_DELAY = 1.0
+    SHOT_RETRY = 1.0    # 撮るときに画面認識が途切れていたら（Unknown）、リザルト画面に戻るのをこの秒数まで待つ
 
-    def __init__(self, state: BridgeState, writer: PlayRecordWriter, reader: Any,
-                 window_title: str, disabled_reason: str, failed_dir: Path) -> None:
+    def __init__(self, state: BridgeState, writer: Optional[PlayRecordWriter], reader: Any,
+                 window_title: str, disabled_reason: str, failed_dir: Path,
+                 shot_dir: Optional[Path]) -> None:
         self.state = state
-        self.writer = writer
+        self.writer = writer  # --no-record のときは None（スクリーンショットだけ撮る）
         self.reader = reader  # result_ocr.ResultReader。OCR を使わないときは None
         self.window_title = window_title
         self.disabled_reason = disabled_reason
         self.failed_dir = failed_dir
+        self.shot_dir = shot_dir  # NEW RECORD のスクリーンショットの保存先。撮らないときは None
 
     def run(self, stop: threading.Event) -> None:
         if self.reader is not None:
@@ -757,6 +772,14 @@ class PlayRecorder:
                 break
             stop.wait(self.INTERVAL)
 
+        # カウントアップ演出が終わった画面を撮っておく（保存するのは NEW RECORD と決まったときだけ）
+        shot, shot_error = None, ""
+        if self.shot_dir is not None:
+            shot, shot_error = self._grab_shot(seq, started + (0.0 if confirmed else self.SHOT_MIN_DELAY), stop)
+            snap = self.state.record_snapshot()  # 撮るまで待った間に届いた結果（is_pb など）も使う
+            if snap["seq"] == seq and snap["in_result"]:
+                last_snap = snap
+
         # 読み取りが済んだあとで Overmax の結果がまだ届いていなければ、少しだけ待つ
         if confirmed or candidate:
             for _ in range(10):
@@ -769,7 +792,8 @@ class PlayRecorder:
 
         snap = last_snap or self.state.record_snapshot()
         if not snap["song"]:
-            log("リザルト画面を認識しましたが楽曲情報が無いため、プレイ記録は保存しませんでした")
+            if self.writer is not None:
+                log("リザルト画面を認識しましたが楽曲情報が無いため、プレイ記録は保存しませんでした")
             return
         if confirmed:
             rec, status = confirmed
@@ -782,9 +806,46 @@ class PlayRecorder:
         if rec is None and last_img is not None:
             saved_img = self._save_failed(last_img)
         row = self.build_row(snap, rec, status, entered_ms)
-        path = self.writer.append(row)
-        if path is not None:
-            self._log_saved(row, path, saved_img)
+        if self.writer is not None:
+            path = self.writer.append(row)
+            if path is not None:
+                self._log_saved(row, path, saved_img)
+        if self.shot_dir is not None and row["is_new_record"]:
+            self._save_shot(shot, shot_error, row, entered_ms)
+
+    def _grab_shot(self, seq: int, not_before: float, stop: threading.Event
+                   ) -> Tuple[Optional[Tuple[int, int, bytes]], str]:
+        """not_before（time.time() の値）を過ぎてからリザルト画面を撮る。戻り値は (result_ocr.grab_game の画像, 撮れなかった理由)"""
+        stop.wait(max(0.0, not_before - time.time()))
+        deadline = time.time() + self.SHOT_RETRY
+        while not stop.is_set():
+            snap = self.state.record_snapshot()
+            if snap["seq"] != seq or not snap["in_result"]:
+                return None, "撮る前にリザルト画面を抜けました"
+            # display_scene は認識が途切れてもリザルトのままなので、暗転などを撮らないよう生の値でも確かめる
+            if snap["scene"].startswith("Result"):
+                try:
+                    return result_ocr.grab_game(self.window_title), ""
+                except Exception as e:  # noqa: BLE001
+                    return None, f"撮影に失敗しました: {e!r}"
+            if time.time() > deadline:
+                return None, "撮るときにリザルト画面を認識できませんでした"
+            stop.wait(0.2)
+        return None, "終了中"
+
+    def _save_shot(self, shot: Optional[Tuple[int, int, bytes]], why: str, row: Dict[str, Any],
+                   entered_ms: int) -> None:
+        if shot is None:
+            log(f"NEW RECORD のリザルト画面は保存できませんでした（{why}）")
+            return
+        stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime((entered_ms or time.time() * 1000) / 1000))
+        name = "_".join(str(v) for v in (stamp, filename_part(row["title"] or ""), row["mode"], row["diff"],
+                                         row["rate"]) if v)
+        path = self.shot_dir / f"{name}.png"
+        if atomic_write_bytes(path, result_ocr.encode_png(*shot)):
+            log(f"NEW RECORD のリザルト画面を保存しました: {path}")
+        else:
+            log(f"NEW RECORD のリザルト画面を保存できませんでした: {path}")
 
     def _save_failed(self, img: Any) -> Optional[Path]:
         try:
@@ -1167,7 +1228,11 @@ def main() -> int:
     ap.add_argument("--no-ocr", action="store_true",
                     help="リザルト画面の OCR をしない（Overmax から取れる列だけ記録する）")
     ap.add_argument("--ocr-window", default=result_ocr.DEFAULT_WINDOW_TITLE if result_ocr else "DJMAX RESPECT V",
-                    help="OCR でキャプチャするゲームのウィンドウ名（見つからなければメインモニター全体）")
+                    help="OCR とスクリーンショットでキャプチャするゲームのウィンドウ名（見つからなければメインモニター全体）")
+    ap.add_argument("--screenshot-dir", default=str(SCRIPT_DIR / "screenshots"),
+                    help="NEW RECORD のリザルト画面の保存先（既定: スクリプト（exe）と同じ場所の screenshots）")
+    ap.add_argument("--no-screenshot", action="store_true",
+                    help="NEW RECORD のときにリザルト画面のスクリーンショットを保存しない")
     ap.add_argument("--ocr-test", metavar="IMAGE",
                     help="リザルト画面のスクリーンショットを OCR して結果を表示し、終了する（動作確認用）")
     args = ap.parse_args()
@@ -1201,9 +1266,11 @@ def main() -> int:
                      daemon=True).start()
 
     records_path = Path(args.records_csv)
+    # 撮影は標準ライブラリだけでできる（result_ocr.grab_game）ので、OCR のパッケージが無くても --no-ocr でも撮る
+    shot_dir = None if args.no_screenshot or result_ocr is None else Path(args.screenshot_dir)
     ocr_note = ""
+    reader, disabled_reason, ocr_hint = None, "", ""
     if not args.no_record:
-        reader, disabled_reason, ocr_hint = None, "", ""
         if args.no_ocr:
             disabled_reason = "--no-ocr"
         elif FROZEN and (result_ocr is None or not result_ocr.available()[0]):
@@ -1222,8 +1289,10 @@ def main() -> int:
                 ocr_hint = "py -3 -m pip install -r requirements-ocr.txt で OCR が使えます"
         ocr_note = ("OCR 有効（スコア・判定数・DJ POWER も記録）" if reader is not None else
                     f"OCR 無効（{disabled_reason}）→ Overmax から取れる列だけ記録")
-        recorder = PlayRecorder(state, PlayRecordWriter(records_path), reader, args.ocr_window,
-                                disabled_reason or "disabled", SCRIPT_DIR / "ocr_failed")
+    if not args.no_record or shot_dir is not None:
+        # --no-record でスクリーンショットだけ撮るときは OCR を使わない（NEW RECORD は Overmax の結果で判定する）
+        recorder = PlayRecorder(state, None if args.no_record else PlayRecordWriter(records_path), reader,
+                                args.ocr_window, disabled_reason or "disabled", SCRIPT_DIR / "ocr_failed", shot_dir)
         threading.Thread(target=recorder.run, args=(stop,), daemon=True).start()
 
     log("Overmax → OBS ブリッジを起動しました")
@@ -1239,6 +1308,10 @@ def main() -> int:
         log(f"                         {ocr_note}")
         if ocr_hint:
             log(f"                         → {ocr_hint}")
+    if shot_dir is not None:
+        log(f"  スクリーンショット   : {shot_dir.resolve()}  （NEW RECORD のリザルト画面）")
+    elif not args.no_screenshot:
+        log("  スクリーンショット   : result_ocr.py が見つからないため撮りません")
     log("  終了するには Ctrl+C")
 
     try:

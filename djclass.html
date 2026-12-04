@@ -126,6 +126,8 @@
     font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .08em;
   }
   #power .v { display: flex; align-items: center; padding: 0 9px; font-size: 24px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  /* 小数点以下（.5432）は少し小さく、少し暗く */
+  #power .frac { font-size: .72em; color: var(--sub); }
   body.no-power .bottom { visibility: hidden; }
 
   #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; color: var(--sub); display: none; }
@@ -266,13 +268,30 @@
     upTimer = setTimeout(reset, left);
   }
 
+  // DJ POWER を整数部分と小数部分（.5432）に分けて出す。小数部分は CSS（.frac）で小さく暗くする
+  function setPower(v) {
+    const el = $("power-value");
+    el.textContent = "";
+    const s = fmt(v);
+    const i = s.indexOf(".");
+    const num = document.createElement("span");
+    num.textContent = i < 0 ? s : s.slice(0, i);
+    el.appendChild(num);
+    if (i >= 0) {
+      const frac = document.createElement("span");
+      frac.className = "frac";
+      frac.textContent = s.slice(i);
+      num.appendChild(frac);
+    }
+  }
+
   function setEmpty(text) {
     const clsEl = $("class");
     clsEl.textContent = text;
     clsEl.classList.add("none");
     delete clsEl.dataset.tier;
     setEmblem(null);
-    $("power-value").textContent = "—";
+    setPower(null);
     fitClass();
   }
 
@@ -318,7 +337,7 @@
     const tier = d.dj_class && d.tier ? d.tier : null;
     if (opt.colors && tier) clsEl.dataset.tier = tier; else delete clsEl.dataset.tier;
     setEmblem(tier);
-    $("power-value").textContent = fmt(d.power_conversion);
+    setPower(d.power_conversion);
     fitClass();
     showUp(mode, d);
   }

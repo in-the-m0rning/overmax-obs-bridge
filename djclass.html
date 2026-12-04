@@ -170,8 +170,8 @@
     card.classList.remove("up", "class-up");
     const left = d && d.changed_ms ? d.changed_ms + UP_MS - Date.now() : 0;
     if (left <= 0) return;
-    const gain = typeof d.power_sum === "number" && typeof d.prev_power_sum === "number"
-      ? d.power_sum - d.prev_power_sum : null;
+    const gain = typeof d.power_conversion === "number" && typeof d.prev_power_conversion === "number"
+      ? d.power_conversion - d.prev_power_conversion : null;
     const classUp = d.prev_class && d.prev_class !== d.dj_class;
     if (!classUp && !(gain > 0)) return;  // 下がったとき（記録の削除など）は何も出さない
     $("tag").textContent = classUp ? "CLASS UP!" : "+" + fmt(gain);
@@ -206,7 +206,8 @@
     const clsEl = $("class");
     clsEl.textContent = d.dj_class || "NO DATA";
     clsEl.classList.toggle("none", !d.dj_class);
-    $("power").textContent = "DJ POWER " + fmt(d.power_sum);
+    // 数値は V-Archive の djPowerConversion（換算値）。バーは TOP 100 の合計（djPowerSum）の理論上の最大値に対する割合
+    $("power").textContent = "DJ POWER " + fmt(d.power_conversion);
     $("bar").style.width = (typeof d.power_sum === "number" && d.max_power > 0
       ? Math.min(100, d.power_sum / d.max_power * 100) : 0) + "%";
 

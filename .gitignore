@@ -9,6 +9,9 @@ play_records*.csv
 ocr_failed/
 screenshots/
 
+# DJ CLASS の設定（トークンを書くことがあるので commit しない。見本は varchive.example.json）
+varchive.json
+
 # ビルド（build_exe.bat）
 build/
 dist/

@@ -33,7 +33,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## アーキテクチャ（`overmax_obs_bridge.py`）
 
-スレッド 6 本（`--no-record` と `--no-screenshot` の両方のときは 5 本）が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
+スレッド 6 本（`--no-record` と `--no-screenshot` の両方のときは 5 本。DJ CLASS が有効なら 1 本増える）が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
 
 | スレッド | 役割 |
 | --- | --- |
@@ -42,7 +42,8 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 | `jacket_file_loop` | 曲が変わったら `obs_text/jacket.jpg` を差し替える |
 | `phase_loop` | 0.5 秒ごとに `update_phase()` を呼ぶ。時間の経過だけで変わる `phase`（Unknown が続いたらプレイ中）を反映して `version` を進める |
 | `PlayRecorder.run` | `result_seq` が変わったら（リザルト画面に入ったら）画面を OCR して、1 プレイ 1 行を `play_records.csv` に追記する。NEW RECORD ならリザルト画面を `screenshots/` に保存する。`--no-record` と `--no-screenshot` の両方のときは起動しない |
-| メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/panel-vertical`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
+| `DjClassFetcher.run` | `varchive.json`（または `--varchive-nickname`/`--varchive-token`）があるときだけ起動。V-Archive Open API から 4B〜8B の DJ CLASS を取って `set_dj_class` で入れる |
+| メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/panel-vertical`・`/djclass`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
 
 - **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
 - **接続先の解決**: `endpoint_candidates()` が `--overmax-dir`、`OVERMAX_DATA_DIR`、`%LOCALAPPDATA%\Overmax`、スクリプトのフォルダ、カレントの `cache/ipc_endpoint.json` を候補にし、更新日時が一番新しいものを使う。ポータブル版の Overmax（overmax.exe の横に cache/ がある）は `--overmax-dir` を指定しないと見つからない（接続は既定ポート 30110 で成功してしまうので気づきにくい）
@@ -72,6 +73,17 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - **NEW RECORD のスクリーンショット**: `_record_play` は読み取りが済んだ時点でリザルト画面を撮っておき（`_grab_shot`。OCR が 2 回続けて同じ値を読めたら直後、それ以外は入ってから `SHOT_MIN_DELAY` 秒後）、`build_row` の `is_new_record`（CSV と同じ判定）が立ったときだけ `_save_shot` で PNG にして保存する。`display_scene` は認識が途切れてもリザルトのままなので、暗転などを撮らないよう生の `scene` が Result のときだけ撮る（`record_snapshot` の `scene`）。撮影は `result_ocr.grab_game`（ctypes の GDI。mss と同じ BitBlt）、PNG 化は `result_ocr.encode_png`（zlib）で、OCR のパッケージが無くても `--no-ocr` でも動く。`--no-record` のときは `writer` が None で、OCR も使わずにスクリーンショットだけ撮る
 - `result_ocr.py` は標準ライブラリだけで import できるようにしておく（外部パッケージは関数の中で import し、そろっているかは `available()` が `importlib.util.find_spec` で確かめる）。トップレベルで import すると、パッケージが無いときに `result_ocr` ごと import に失敗し、「未インストール」ではなく「result_ocr.py が見つかりません」と表示されてしまう
 
+### DJ CLASS（`DjClassFetcher` / `VArchiveClient`）
+
+- 取得元は V-Archive Open API の「유저 DJ CLASS 조회 API V2」（https://github.com/djmax-in/openapi/wiki）。ニックネームなら `GET /api/v2/archive/{nickname}/djClass/{button}`、トークンなら `GET /api/v2/open-token/archive/djClass/{button}`（`Authorization` ヘッダー）。どちらも `Content-Type: application/json` が必須。Wiki の curl の例は v2 の無い旧パスなので、V2 が JSON を返さなければ旧パスも試し、通じた方を以降使う（`_path_index`）
+- エラーも JSON（`success: false`・`errorCode`）。`101` ニックネームなし、`111` そのボタンの DJ CLASS なし（`no_data`。「NO DATA」と表示）。同時に呼ぶと 429 になりうるので必ず 1 件ずつ、429 のあとは 60 秒すべて止める
+- 起動時に全ボタン、その後は `--djclass-interval`（既定 600 秒）ごと。今のボタン数（`last_mode`）を先に取る。`result_seq` が変わったら（リザルト画面に入ったら）そのボタン数を `RESULT_DELAY`（30 秒）後に取り直す。失敗しても前回値を消さず、`error` だけつける（`set_dj_class_error`）
+- `last_mode` は `set_song` で更新する「最後に見た譜面のボタン数」。曲が消えても DJ CLASS の表示を続けるため、`song.mode` ではなくこれを使う
+- 値が変わったら `changed_ms`・`prev_class`・`prev_power_sum` をつける（初めて取れたときはつけない）。`djclass.html` はこれで CLASS UP! / +DJ POWER を 15 秒出す（同じ `changed_ms` では一度だけ）
+- ニックネームは日本語・韓国語のことがあり bat に書くと化けるので、`SCRIPT_DIR/varchive.json`（UTF-8、BOM 可で `utf-8-sig`）から読む。トークンを書くことがあるので `.gitignore` 済み。見本は `varchive.example.json`
+- 外部通信なので `JacketStore` と同じく `urllib.request.build_opener()`（システムのプロキシに従う）。`OPENER` は使わない
+- 動作確認用に `--varchive-api`（ヘルプには出さない）で取得元を差し替えられる
+
 ### ジャケット（`JacketStore`）
 
 `jackets/{id}.jpg`（手動で置く差し替え）→ `jacket_cache/` → V-Archive からダウンロード の順に探す。取得に失敗した曲は 600 秒再試行しない。中身はマジックバイトで画像か確認する。
@@ -85,9 +97,10 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 例外は追記していく `play_records.csv` で、`PlayRecordWriter` が UTF-8（BOM 付き。Excel で文字化けしないため）で追記する。Excel で開いたままで書けないときは `play_records.pending.csv` に退避し、次に書けたときに元のファイルへ戻す。先頭行が `RECORD_COLUMNS` と違う既存のファイルは、日時つきの別名に移して新しく始める。
 
-## フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html`）
+## フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html`）
 
 - フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
+- `djclass.html` は `state.dj_class.modes[state.dj_class.mode]` を出すだけの小さなカード（`mode=6B` で固定）。`/state.json` のポーリングと `ink`/`paint` は他の HTML と同じものを持っている
 - 3 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの定数 `TITLE_MAX`/`TITLE_MIN` だけ）で、CSS の大きさだけが違う
 - **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと。DLC は `[data-dlc="VE5"]` の完全一致で 1 パック 1 行。先頭の `[data-dlc]`（灰色）が既定で、同じ詳細度なので後に書いた個別の行が勝つ。DJMAX のパックの色は、選曲画面のカテゴリ帯の実測値（Overmax の `docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md`）。コラボと TRIBUTE・64514 はゲームでは共通色なので、パックごとに選んだ色にしている。新しいパックが出たら、`DLC_FULL_NAMES`（表示名）と `colors.css`（色）の両方に追加する
 - panel の BEST / RATE 欄（`#best`）は、縁取りと影をボタン数・難易度のバッジと同じ（黒の縁取り・白い影・高さ 30px）にしている。表示中の値が 100.00% なら `data-best="pp"`、MAX COMBO なら `"mc"` をつけ、見出しの地を `--c`（`--best-pp` / `--best-mc`）で塗る。PERFECT PLAY が優先。どちらのときも `.crown` クラスで見出しの左に王冠（インライン SVG、`fill: currentColor` なので `ink()` の文字色になる）を出す。王冠は `colors=0` でも出る。resultNoData（「—」）や未プレイではどちらもつけない。overlay には同じ欄が無い
@@ -106,4 +119,4 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ## その他
 
 - `.gitattributes`: `*.bat` は CRLF、それ以外（py/html/md）は LF
-- `obs_text/`・`jacket_cache/`・`bridge_events.log*`・`play_records*.csv`・`ocr_failed/`・`screenshots/` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み
+- `obs_text/`・`jacket_cache/`・`bridge_events.log*`・`play_records*.csv`・`ocr_failed/`・`screenshots/` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み。ユーザーの設定 `varchive.json` も `.gitignore` 済み

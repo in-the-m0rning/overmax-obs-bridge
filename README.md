@@ -2,7 +2,7 @@
 
 [Overmax](https://github.com/orphera/overmax) が認識した DJMAX RESPECT V の楽曲情報を、OBS に表示するためのブリッジです。
 
-曲名・作曲者・収録DLC・ボタン数と難易度・レベル・V-Archive 非公式難易度・自己ベスト・ジャケット画像を、ブラウザソース・テキストソース・画像ソースで表示できます。ブラウザソースでは、収録DLC・ボタン数・難易度を内容ごとに色分けします。リザルト画面では今回のスコアと NEW RECORD を表示します。自己ベストを更新したときは、リザルト画面のスクリーンショットを自動で保存します。
+曲名・作曲者・収録DLC・ボタン数と難易度・レベル・V-Archive 非公式難易度・自己ベスト・ジャケット画像を、ブラウザソース・テキストソース・画像ソースで表示できます。ブラウザソースでは、収録DLC・ボタン数・難易度を内容ごとに色分けします。リザルト画面では今回のスコアと NEW RECORD を表示します。自己ベストを更新したときは、リザルト画面のスクリーンショットを自動で保存します。V-Archive のニックネームを設定すると、今プレイしているボタン数の DJ CLASS も表示できます。
 
 ## なぜブリッジが必要か
 
@@ -31,6 +31,7 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | 配信レイアウトのパネル | ブラウザ | URL `http://127.0.0.1:30250/panel`、幅 692・高さ 216、位置 X24・Y840 |
 | 縦画面レイアウトのパネル | ブラウザ | URL `http://127.0.0.1:30250/panel-vertical`、幅 1040・高さ 280、位置 X20・Y0（縦キャンバス 1080×1920） |
 | ジャケットだけ | ブラウザ | URL `http://127.0.0.1:30250/?view=jacket`、幅・高さを同じ値に |
+| DJ CLASS（今のボタン数） | ブラウザ | URL `http://127.0.0.1:30250/djclass`、幅 360・高さ 90（[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
 | 文字だけ | テキスト (GDI+) | 「ファイルからの読み取り」で `obs_text\now_playing.txt` など |
 | ジャケット画像 | 画像 | `obs_text\jacket.jpg`（曲が変わると自動で再読み込み） |
 
@@ -41,8 +42,8 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 1. Python 3.8〜3.12 が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller と OCR のパッケージ（約 300 MB）を `build\venv` にダウンロードするのでネット接続が必要）。Python 3.13 以降しか無い PC でもビルドはできますが、OCR の入っていない exe になります（最後に `OCR: NOT included` と表示されます）
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
-- `overlay.html` / `panel.html` / `panel_vertical.html` / `colors.css` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
-- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）
+- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `colors.css` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
+- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。DJ CLASS の設定ファイル `varchive.json` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
 
@@ -86,6 +87,53 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - 背景画像の BEST / DJ POWER 欄は横画面と同じく使わず、その場所を曲名の表示に回しています。自己ベスト（リザルト画面では RATE）は下の段の右端です
 - 長い曲名は 44px から 26px まで自動で縮小します
 
+## DJ CLASS（`djclass.html`）
+
+今プレイしているボタン数（4B / 5B / 6B / 8B）の DJ CLASS を、[V-Archive](https://v-archive.net) の Open API から取得して表示します。選曲画面でボタン数を切り替えると、表示もそのボタン数に切り替わります。
+
+### 設定
+
+1. `varchive.example.json` をコピーして、同じフォルダに `varchive.json` という名前で保存する（exe 版は exe と同じフォルダ）
+2. `nickname` を V-Archive のニックネームに書き換えて、UTF-8 で保存する（メモ帳の既定の保存で OK）
+
+   ```json
+   {
+     "nickname": "V-Archiveのニックネーム",
+     "token": ""
+   }
+   ```
+
+3. ブリッジを起動し直す。ブリッジの画面に `DJ CLASS 6B: HIGH CLASS II（DJ POWER 7,400.10）` のような行が出れば取得できています
+4. OBS でブラウザソースを追加する: URL `http://127.0.0.1:30250/djclass`、幅 360・高さ 90
+
+- ニックネームは日本語・韓国語でもかまいません。bat やショートカットに書くと文字化けするので、`varchive.json` に書きます（`--varchive-nickname` でも指定できます）
+- `token` は V-Archive の Open API 照会トークンです。書くとニックネームより優先して、トークン用の API で取得します。ニックネームだけで取得できるので、通常は空のままで構いません。`varchive.json` は `.gitignore` 済みです
+
+### いつ取得するか
+
+- 起動したときに 4 つのボタン数をすべて取得し、その後は 10 分ごと（`--djclass-interval`）に取り直します。ボタン数を切り替えたときは手元の値をすぐ表示します
+- リザルト画面に入ったら、そのボタン数を 30 秒後に取り直します（V-Archive に記録が反映されるのを待つため）。このブリッジは V-Archive に記録を登録しません。V-Archive に記録を登録して DJ POWER が変わると、表示が変わります
+- V-Archive は同時に呼ぶと 429 を返すことがあるので、1 件ずつ順番に呼びます。429 が返ったら 60 秒止めます
+- 取得に失敗しても、前回の値を表示し続けます（60 秒後に再試行）
+
+### 表示
+
+- 左にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右に DJ CLASS と DJ POWER（TOP 100 の合計）、理論上の最大値に対する割合のバーを出します
+- DJ CLASS が上がると、15 秒間カードが光って「CLASS UP!」と出ます。DJ CLASS は変わらず DJ POWER だけ上がったときは「+12.50」のように上がった分を出します
+- V-Archive にそのボタン数の DJ CLASS が無いとき（記録が足りないとき）は「NO DATA」と出ます
+- まだ曲を検出していない、`varchive.json` が無い、などで表示する値が無いあいだは何も出しません（`debug=1` で理由を表示）
+- テキストソースで使うときは `obs_text\dj_class.txt`（今のボタン数の DJ CLASS）を読み込みます
+
+| パラメータ | 内容 |
+| --- | --- |
+| `mode=6B` | 今のボタン数に関係なく、指定したボタン数を表示 |
+| `power=0` | DJ POWER の行とバーを隠す |
+| `label=0` | 「DJ CLASS」の小見出しを隠す |
+| `colors=0` | ボタン数を色分けしない（灰色のバッジ） |
+| `align=right` | 右寄せ |
+| `scenes=Freestyle,ResultFreestyle` | 指定したシーンのときだけ表示 |
+| `debug=1` | 未設定・未取得のときに状態を表示 |
+
 ## オーバーレイの URL パラメータ
 
 | パラメータ | 内容 |
@@ -124,7 +172,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ## 出力ファイル（`obs_text/`）
 
-`now_playing.txt`、`title.txt`、`composer.txt`、`chart.txt`、`level.txt`、`floor.txt`、`best_rate.txt`、`dlc.txt`、`result.txt`、`scene.txt`、`jacket.jpg`
+`now_playing.txt`、`title.txt`、`composer.txt`、`chart.txt`、`level.txt`、`floor.txt`、`best_rate.txt`、`dlc.txt`、`result.txt`、`scene.txt`、`dj_class.txt`（[DJ CLASS](#dj-classdjclasshtml) を設定したときだけ）、`jacket.jpg`
 
 ## NEW RECORD の判定
 
@@ -242,6 +290,11 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `--ocr-test IMAGE` | スクリーンショットを OCR して結果を表示し、終了する |
 | `--screenshot-dir DIR` | NEW RECORD のリザルト画面の保存先（既定 `screenshots`） |
 | `--no-screenshot` | NEW RECORD のときにリザルト画面のスクリーンショットを保存しない |
+| `--varchive-config PATH` | DJ CLASS の設定ファイル（既定 `varchive.json`） |
+| `--varchive-nickname NAME` | V-Archive のニックネーム（`varchive.json` より優先） |
+| `--varchive-token TOKEN` | V-Archive Open API の照会トークン（`varchive.json` より優先） |
+| `--djclass-interval 秒` | DJ CLASS を問い合わせ直す間隔（最小 60、既定 600） |
+| `--no-djclass` | DJ CLASS を取得しない |
 
 ## HTTP エンドポイント
 
@@ -249,8 +302,9 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | --- | --- |
 | `/` | オーバーレイ HTML |
 | `/panel` | 配信レイアウト用パネル |
+| `/djclass` | 今のボタン数の DJ CLASS |
 | `/colors.css` | 色分けの設定（両方の HTML が読み込む） |
-| `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト） |
+| `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト・DJ CLASS） |
 | `/jacket/{song_id}.jpg` | 曲ごとのジャケット |
 | `/jacket/current.jpg` | 現在の曲のジャケット |
 
@@ -288,7 +342,9 @@ Overmax v0.4.2 と同じ IPC サーバーコードをソースからビルドし
 
 NEW RECORD のスクリーンショットは、Overmax の代わりにブリッジの状態を直接動かすテストで、NEW RECORD のときだけ保存されること、撮る前にリザルト画面を抜けたときや画面認識が途切れたときの動作、OCR あり・なしの両方を確認しています。撮った画像は、OCR が使う mss で撮った画像と同じになることを確認しました。撮影の待ち時間は、実際のゲームで動作を確かめて調整しています。
 
+DJ CLASS は、V-Archive Open API の Wiki にある応答の形を再現したテスト用のサーバーで、ボタン数の切り替え・リザルト後の取り直し・CLASS UP の表示・NO DATA・取得失敗時に前回の値を残すこと・旧パスへの切り替え・ニックネームが見つからないときの表示を確認しています。実際の V-Archive からの取得と、トークンでの取得（`Authorization` ヘッダーの形式が Wiki に書かれていない）は未確認です。
+
 ## 謝辞
 
 - [Overmax](https://github.com/orphera/overmax)（楽曲の認識と IPC）
-- [V-Archive](https://v-archive.net)（楽曲データとジャケット画像）
+- [V-Archive](https://v-archive.net)（楽曲データ・ジャケット画像・DJ CLASS。[Open API](https://github.com/djmax-in/openapi/wiki)）

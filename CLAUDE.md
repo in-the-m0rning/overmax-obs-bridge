@@ -77,7 +77,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 - 取得元は V-Archive Open API の「유저 DJ CLASS 조회 API V2」（https://github.com/djmax-in/openapi/wiki）。ニックネームなら `GET /api/v2/archive/{nickname}/djClass/{button}`、トークンなら `GET /api/v2/open-token/archive/djClass/{button}`（`Authorization` ヘッダー）。どちらも `Content-Type: application/json` が必須。Wiki の curl の例は v2 の無い旧パスなので、V2 が JSON を返さなければ旧パスも試し、通じた方を以降使う（`_path_index`）
 - エラーも JSON（`success: false`・`errorCode`）。`101` ニックネームなし、`111` そのボタンの DJ CLASS なし（`no_data`。「NO DATA」と表示）。同時に呼ぶと 429 になりうるので必ず 1 件ずつ、429 のあとは 60 秒すべて止める
-- 起動時に全ボタン、その後は `--djclass-interval`（既定 600 秒）ごと。今のボタン数（`last_mode`）を先に取る。`result_seq` が変わったら（リザルト画面に入ったら）そのボタン数を `RESULT_DELAY`（30 秒）後に取り直す。失敗しても前回値を消さず、`error` だけつける（`set_dj_class_error`）
+- 起動時に全ボタン、その後は `--djclass-interval`（既定 60 秒）ごと。今のボタン数（`last_mode`）を先に取る。NEW RECORD（`result.is_pb`）のリザルトから選曲画面に戻ったら、そのボタン数をすぐ取り直す。合図は `set_scene` がリザルトを消す直前に `is_pb` を見て増やす `pb_return_seq`（とそのボタン数 `pb_return_mode`）で、`DjClassFetcher` は `pb_return()` で見る。リザルトから選曲画面を通らずに次のプレイへ進んだとき（`phase` が `play` になってリザルトが消える）は合図を出さない。失敗しても前回値を消さず、`error` だけつける（`set_dj_class_error`）
 - `last_mode` は `set_song` で更新する「最後に見た譜面のボタン数」。曲が消えても DJ CLASS の表示を続けるため、`song.mode` ではなくこれを使う
 - 値が変わったら `changed_ms`・`prev_class`・`prev_power_conversion`・`prev_power_sum` をつける（初めて取れたときはつけない）。`djclass.html` はこれで CLASS UP! / +DJ POWER を 15 秒出す（同じ `changed_ms` では一度だけ）
 - `tier` は `dj_class_tier()` が DJ CLASS の名前から決めるランクのキー（`high-class` など。`DJCLASS_TIERS`）。英字以外を除いた大文字で、ランク名で始まるかを長い名前から順に見る（`PRO DJ` と `PROFESSIONAL` を取り違えないため）。`djclass.html` は `data-tier` をつけ、`colors.css` の `--tier`（LORD は `--tier-gradient` の縦グラデーション）で文字色を決める。色はゲームの DJ CLASS EMBLEMS の一覧画像のランク名の色

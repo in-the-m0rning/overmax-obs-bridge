@@ -239,6 +239,9 @@ class BridgeState:
         # リザルト画面に入るたびに 1 増える番号（プレイ記録を 1 プレイにつき 1 回だけ書くための目印）
         self.result_seq = 0
         self.result_entered_ms = 0
+        # NEW RECORD のリザルトから選曲画面に戻った回数と、そのリザルトのボタン数（DJ CLASS を取り直す合図）
+        self.pb_return_seq = 0
+        self.pb_return_mode: Optional[str] = None
         # DJ CLASS（V-Archive）。ボタン数（"4B" など）ごとに持つ。enabled はニックネームかトークンが設定されているとき
         self.dj_class_enabled = False
         self.dj_class_nickname: Optional[str] = None
@@ -271,6 +274,11 @@ class BridgeState:
                 self.scene_since = self._now()
                 if scene != "Unknown":
                     if scene in SELECT_SCENES and self.display_scene.startswith("Result"):
+                        # 自己ベストを更新したリザルトから戻ったら、DJ CLASS を取り直す合図を出す（リザルトを消す前に見る）
+                        if self.result and self.result.get("is_pb"):
+                            self.pb_return_seq += 1
+                            mode = self.result.get("mode")
+                            self.pb_return_mode = mode if mode in DJCLASS_MODES else self.last_mode
                         # リザルトから選曲画面に戻ったら、そのプレイは終わり（同じ譜面の次のプレイに持ち越さない）
                         self.result = None
                         self.baseline = None
@@ -316,6 +324,11 @@ class BridgeState:
         with self._lock:
             if self._update_phase_locked():
                 self._touch()
+
+    def pb_return(self) -> Tuple[int, Optional[str]]:
+        """(NEW RECORD のリザルトから選曲画面に戻った回数, そのボタン数)"""
+        with self._lock:
+            return self.pb_return_seq, self.pb_return_mode
 
     def in_result(self) -> bool:
         with self._lock:
@@ -1263,11 +1276,11 @@ class DjClassFetcher:
     """V-Archive から 4B / 5B / 6B / 8B の DJ CLASS を取って BridgeState に入れるスレッド。
 
     - 起動時に全ボタンを取り、その後は interval 秒ごとに取り直す。今のボタン数を先に取る
-    - リザルト画面に入ったら、そのボタン数を RESULT_DELAY 秒後に取り直す（V-Archive に記録が反映されるのを待つ）
+    - 自己ベストを更新した（NEW RECORD の）リザルトから選曲画面に戻ったら、そのボタン数をすぐ取り直す。
+      記録を更新していないプレイでは DJ POWER は変わらないので、取り直さない
     - V-Archive は同時に呼ぶと 429 を返すことがあるので、必ず 1 件ずつ順番に呼ぶ
     """
 
-    RESULT_DELAY = 30.0   # リザルト画面に入ってから取り直すまで（秒）
     RETRY_SEC = 60.0      # 取得に失敗したボタンを再試行するまで（秒）
     BACKOFF_429 = 60.0    # 429 Too Many Requests のあと、すべての問い合わせを止める時間（秒）
     GAP = 0.3             # 続けて呼ぶときの間隔（秒）
@@ -1331,15 +1344,15 @@ class DjClassFetcher:
     def run(self, stop: threading.Event) -> None:
         due = {m: 0.0 for m in DJCLASS_MODES}  # ボタンごとの次に取る時刻（time.monotonic）
         hold_until = 0.0                        # 429 のあとはすべて止める
-        seen_seq = self.state.record_snapshot()["seq"]
+        seen_pb, _ = self.state.pb_return()
         while not stop.is_set():
             now = time.monotonic()
-            snap = self.state.record_snapshot()
-            if snap["seq"] != seen_seq:
-                seen_seq = snap["seq"]
-                mode = (snap["song"] or {}).get("mode") or self.state.dj_class_mode()
-                if mode in due:
-                    due[mode] = min(due[mode], now + self.RESULT_DELAY)
+            pb_seq, pb_mode = self.state.pb_return()
+            if pb_seq != seen_pb:
+                seen_pb = pb_seq
+                if pb_mode in due:
+                    log(f"DJ CLASS {pb_mode}: 自己ベストを更新して選曲画面に戻ったので取り直します")
+                    due[pb_mode] = min(due[pb_mode], now)
             current = self.state.dj_class_mode()
             ready = [m for m in DJCLASS_MODES if due[m] <= now] if now >= hold_until else []
             if not ready:

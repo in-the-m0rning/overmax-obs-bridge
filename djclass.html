@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Overmax DJ CLASS</title>
+<!--
+  OBS ブラウザソース用: 今プレイしているボタン数の DJ CLASS（overmax_obs_bridge.py が配信）
+  URL: http://127.0.0.1:30250/djclass
+
+  DJ CLASS は V-Archive Open API から取得します。ブリッジと同じフォルダの varchive.json に
+  ニックネームを書いたときだけ表示されます（README の「DJ CLASS」を参照）。
+  選曲画面でボタン数（4B/5B/6B/8B）を切り替えると、表示もそのボタン数に切り替わります。
+
+  URL パラメータ（例: http://127.0.0.1:30250/djclass?power=0&align=right）
+    mode=6B           今のボタン数に関係なく、指定したボタン数を表示
+    power=0           DJ POWER の行とバーを隠す
+    label=0           「DJ CLASS」の小見出しを隠す
+    colors=0          ボタン数を色分けしない（灰色のバッジ）
+    align=right       右寄せ（画面右側に置く場合）
+    scenes=Freestyle,ResultFreestyle   指定したシーンのときだけ表示（既定: 常に表示）
+    debug=1           未設定・未取得のときに状態メッセージを表示
+
+  サイズや文字の色は下の :root の変数を書き換えてください（保存後、OBS でソースを右クリック→「更新」）。
+  ボタン数の色は colors.css で変更できます（他の HTML と共通）。
+-->
+<link rel="stylesheet" href="/colors.css">
+<style>
+  :root {
+    --width: 340px;
+    --badge-size: 56px;
+    --class-size: 26px;
+    --sub-size: 13px;
+    --panel-bg: rgba(10, 12, 20, 0.78);
+    --panel-radius: 10px;
+    --text: #ffffff;
+    --text-dim: rgba(255, 255, 255, 0.65);
+    --bar-bg: rgba(255, 255, 255, 0.14);
+    --up: #ffd84a;
+    --font: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: var(--font); color: var(--text); }
+  body.right #card { margin-left: auto; }
+
+  #card {
+    box-sizing: border-box;
+    width: var(--width);
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 16px 10px 12px;
+    background: var(--panel-bg);
+    border-radius: var(--panel-radius);
+    position: relative;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity .35s ease, transform .35s ease;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6);
+  }
+  #card.show { opacity: 1; transform: none; }
+  #card.swap { animation: swap .45s ease; }
+  @keyframes swap { 0% { opacity: .2; transform: translateX(-10px); } 100% { opacity: 1; transform: none; } }
+
+  /* ボタン数のバッジ（色は colors.css の data-mode） */
+  #mode {
+    flex: none;
+    width: var(--badge-size); height: var(--badge-size);
+    display: grid; place-items: center;
+    border-radius: 8px;
+    background: var(--c, rgba(255,255,255,.18));
+    font-weight: 900; font-size: calc(var(--badge-size) * 0.4);
+    letter-spacing: -0.5px;
+    text-shadow: none;
+  }
+
+  .info { flex: 1; min-width: 0; }
+  .label { font-size: 11px; font-weight: 700; letter-spacing: 2px; color: var(--text-dim); }
+  #class {
+    font-size: var(--class-size); font-weight: 800; letter-spacing: .5px; line-height: 1.15;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #class.none { color: var(--text-dim); font-weight: 600; }
+  .power {
+    display: flex; align-items: center; gap: 8px; margin-top: 3px;
+    font-size: var(--sub-size); color: var(--text-dim);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .bar { flex: 1; min-width: 50px; height: 4px; border-radius: 2px; background: var(--bar-bg); overflow: hidden; }
+  #bar { display: block; height: 100%; width: 0; background: var(--accent, #888); transition: width 1s ease; }
+  body.no-power .power, body.no-label .label { display: none; }
+
+  /* DJ CLASS・DJ POWER が上がったときの演出（ブリッジの changed_ms から 15 秒） */
+  #tag {
+    position: absolute; right: 12px; top: 7px;
+    font-size: 11px; font-weight: 900; letter-spacing: 1.5px; color: var(--up);
+    display: none;
+  }
+  #card.up #tag { display: block; animation: blink .6s ease-in-out 10 alternate; }
+  #card.up.class-up { animation: glow 1.2s ease-in-out 6 alternate; }
+  @keyframes blink { from { opacity: 1; } to { opacity: .25; } }
+  @keyframes glow { from { box-shadow: 0 0 0 transparent; } to { box-shadow: 0 0 18px var(--accent, var(--up)); } }
+
+  #status {
+    display: none; margin-top: 6px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.6); color: #fff; font-size: 13px;
+  }
+</style>
+</head>
+<body>
+<div id="card">
+  <div id="mode"></div>
+  <div class="info">
+    <div class="label">DJ CLASS</div>
+    <div id="class"></div>
+    <div class="power"><span id="power"></span><div class="bar"><i id="bar"></i></div></div>
+  </div>
+  <div id="tag"></div>
+</div>
+<div id="status"></div>
+
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const opt = {
+    mode: (q.get("mode") || "").toUpperCase(),
+    power: q.get("power") !== "0",
+    label: q.get("label") !== "0",
+    colors: q.get("colors") !== "0",
+    right: q.get("align") === "right",
+    debug: q.get("debug") === "1",
+    scenes: (q.get("scenes") || "").split(",").map(s => s.trim()).filter(Boolean),
+    poll: Math.max(150, Number(q.get("poll")) || 400),
+  };
+  if (!opt.power) document.body.classList.add("no-power");
+  if (!opt.label) document.body.classList.add("no-label");
+  if (opt.right) document.body.classList.add("right");
+
+  const $ = id => document.getElementById(id);
+  const card = $("card"), statusEl = $("status");
+  const UP_MS = 15000;  // 上がったときの演出を出す時間
+  const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "-");
+
+  let lastVersion = -1, lastMode = "", upTimer = null, upKey = "";
+
+  // 地の色の明るさから、黒と白のうちコントラストが高い方を文字色にする（overlay.html・panel.html と同じ処理）
+  function ink(el) {
+    const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+    if (!m || m.length < 3) return;
+    const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const l = 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
+    el.style.color = (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111" : "#fff";
+  }
+
+  // data-mode に値をつけ、colors.css の色で塗る。on が false なら色分けしない（灰色のバッジ）
+  function paint(el, key, value, on = opt.colors) {
+    if (on && value) { el.dataset[key] = value; ink(el); }
+    else { delete el.dataset[key]; el.style.color = ""; }
+  }
+
+  function setStatus(msg) {
+    statusEl.textContent = msg;
+    statusEl.style.display = opt.debug && msg ? "block" : "none";
+  }
+
+  // DJ CLASS か DJ POWER が上がってから UP_MS のあいだだけ、CLASS UP! / +12.34 を出す
+  function showUp(mode, d) {
+    // 同じ変化（ボタン数と changed_ms が同じ）なら、演出をやり直さない
+    const key = mode + "|" + (d && d.changed_ms || "");
+    if (key === upKey) return;
+    upKey = key;
+    clearTimeout(upTimer);
+    card.classList.remove("up", "class-up");
+    const left = d && d.changed_ms ? d.changed_ms + UP_MS - Date.now() : 0;
+    if (left <= 0) return;
+    const gain = typeof d.power_sum === "number" && typeof d.prev_power_sum === "number"
+      ? d.power_sum - d.prev_power_sum : null;
+    const classUp = d.prev_class && d.prev_class !== d.dj_class;
+    if (!classUp && !(gain > 0)) return;  // 下がったとき（記録の削除など）は何も出さない
+    $("tag").textContent = classUp ? "CLASS UP!" : "+" + fmt(gain);
+    void card.offsetWidth;
+    card.classList.add("up");
+    if (classUp) card.classList.add("class-up");
+    upTimer = setTimeout(() => card.classList.remove("up", "class-up"), left);
+  }
+
+  function render(st) {
+    const dc = st.dj_class || {};
+    const mode = opt.mode || dc.mode || "";
+    const d = (dc.modes || {})[mode];
+    const sceneOk = !opt.scenes.length || opt.scenes.includes(st.scene);
+
+    if (!dc.enabled) setStatus("DJ CLASS は無効です（ブリッジのフォルダの varchive.json に nickname を書いて、ブリッジを再起動してください）");
+    else if (!mode) setStatus("ボタン数を検出待ち…（選曲画面で曲を選んでください）");
+    else if (!d || (!d.dj_class && !d.no_data)) setStatus(d && d.error ? "V-Archive から取得できません（" + d.error + "）" : "V-Archive から取得中…");
+    else setStatus("");
+
+    if (!dc.enabled || !mode || !d || (!d.dj_class && !d.no_data) || !sceneOk) {
+      card.classList.remove("show");
+      lastMode = "";
+      upKey = "";
+      return;
+    }
+
+    $("mode").textContent = mode;
+    paint($("mode"), "mode", mode);
+    card.style.setProperty("--accent", getComputedStyle($("mode")).getPropertyValue("--c").trim() || "#888");
+
+    const clsEl = $("class");
+    clsEl.textContent = d.dj_class || "NO DATA";
+    clsEl.classList.toggle("none", !d.dj_class);
+    $("power").textContent = "DJ POWER " + fmt(d.power_sum);
+    $("bar").style.width = (typeof d.power_sum === "number" && d.max_power > 0
+      ? Math.min(100, d.power_sum / d.max_power * 100) : 0) + "%";
+
+    if (mode !== lastMode && card.classList.contains("show")) {
+      card.classList.remove("swap"); void card.offsetWidth; card.classList.add("swap");
+    }
+    lastMode = mode;
+    showUp(mode, d);
+    card.classList.add("show");
+  }
+
+  async function tick() {
+    try {
+      const res = await fetch("/state.json", { cache: "no-store" });
+      const st = await res.json();
+      if (st.version !== lastVersion) {
+        lastVersion = st.version;
+        render(st);
+      }
+    } catch (e) {
+      lastVersion = -1;
+      setStatus("ブリッジ（overmax_obs_bridge.py）に接続できません");
+    } finally {
+      setTimeout(tick, opt.poll);
+    }
+  }
+  tick();
+})();
+</script>
+</body>
+</html>

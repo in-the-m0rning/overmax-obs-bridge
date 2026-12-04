@@ -17,7 +17,7 @@
     palette=pop|lime|pink|cyan   配色（レイアウトの palette と同じものを指定。既定 pop）
     accent=C5F04A                アクセント色を直接指定する場合（# なし）
     mode=6B                      今のボタン数に関係なく、指定したボタン数を表示
-    power=0                      DJ POWER の欄とバーを出さない
+    power=0                      DJ POWER の欄を出さない
     emblem=0                     エンブレムを出さない
     colors=0                     ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字）
     debug=1                      未設定・未取得のときに理由を表示
@@ -114,7 +114,7 @@
   }
   #class.none { font-family: var(--jp); font-weight: 700; font-size: 24px; color: var(--sub); }
 
-  /* 下の段: DJ POWER（楽曲情報パネルの BEST 欄と同じ形）とバー */
+  /* 下の段: DJ POWER（楽曲情報パネルの BEST 欄と同じ形）。最大 10,000.0000 まで収まる */
   .bottom { display: flex; flex-direction: row; align-items: center; gap: 14px; min-height: 34px; }
   #power {
     flex: 0 0 auto; height: 30px; box-sizing: border-box;
@@ -126,8 +126,6 @@
     font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .08em;
   }
   #power .v { display: flex; align-items: center; padding: 0 9px; font-size: 24px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-  .bar { flex: 1 1 auto; min-width: 40px; height: 14px; box-sizing: border-box; border: 2px solid var(--line); background: var(--well); }
-  #bar { display: block; height: 100%; width: 0; background: var(--accent); transition: width 1s ease; }
   body.no-power .bottom { visibility: hidden; }
 
   #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; color: var(--sub); display: none; }
@@ -143,7 +141,6 @@
       <div id="class" class="none">—</div>
       <div class="bottom">
         <span id="power"><span class="h">DJ POWER</span><span class="v" id="power-value">—</span></span>
-        <div class="bar" aria-hidden="true"><i id="bar"></i></div>
       </div>
     </div>
   </div>
@@ -173,9 +170,9 @@
 
   const $ = id => document.getElementById(id);
   const UP_MS = 15000;  // 上がったときの演出を出す時間
-  // DJ POWER は V-Archive の djPowerConversion（換算値）。ブリッジのログと同じく小数第 2 位まで
-  const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
-  const fmtGain = v => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // DJ POWER は V-Archive の djPowerConversion（換算値。最大 10,000）。ブリッジのログと同じく小数第 4 位まで
+  const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : "—");
+  const fmtGain = v => v.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
   let lastVersion = -1, lastMode = "", upTimer = null, upKey = "", emblemTier;
 
@@ -276,7 +273,6 @@
     delete clsEl.dataset.tier;
     setEmblem(null);
     $("power-value").textContent = "—";
-    $("bar").style.width = "0";
     fitClass();
   }
 
@@ -323,9 +319,6 @@
     if (opt.colors && tier) clsEl.dataset.tier = tier; else delete clsEl.dataset.tier;
     setEmblem(tier);
     $("power-value").textContent = fmt(d.power_conversion);
-    // バーは TOP 100 の合計（djPowerSum）の、理論上の最大値（maxDjPower）に対する割合
-    $("bar").style.width = (typeof d.power_sum === "number" && d.max_power > 0
-      ? Math.min(100, d.power_sum / d.max_power * 100) : 0) + "%";
     fitClass();
     showUp(mode, d);
   }

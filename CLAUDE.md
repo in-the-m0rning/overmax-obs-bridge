@@ -82,7 +82,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - 値が変わったら `changed_ms`・`prev_class`・`prev_power_conversion`・`prev_power_sum` をつける（初めて取れたときはつけない）。`djclass.html` はこれで CLASS UP! / +DJ POWER を 15 秒出す（同じ `changed_ms` では一度だけ）
 - `tier` は `dj_class_tier()` が DJ CLASS の名前から決めるランクのキー（`high-class` など。`DJCLASS_TIERS`）。英字以外を除いた大文字で、ランク名で始まるかを長い名前から順に見る（`PRO DJ` と `PROFESSIONAL` を取り違えないため）。`djclass.html` は `data-tier` をつけ、`colors.css` の `--tier`（LORD は `--tier-gradient` の縦グラデーション）で文字色を決める。色はゲームの DJ CLASS EMBLEMS の一覧画像のランク名の色
 - エンブレムは `SCRIPT_DIR/djclass_emblems/{tier}.png` をユーザーが置く（ゲームの画像なので同梱せず `.gitignore` 済み）。`/emblem/{tier}.png` で配る。キーは `DJCLASS_TIERS` にあるものだけ受け付ける（パスに使うため）。HTML は読み込めたときだけ左に 117×102 で出し、無ければ `no-emblem` でクラス名を横いっぱいにする
-- 表示する DJ POWER は `power_conversion`（API の `djPowerConversion`）。ログと +DJ POWER の差分もこれ。バーだけは `power_sum / max_power`（`maxDjPower` は合計の尺度とみなしている。Wiki に明記は無い）
+- 表示する DJ POWER は `power_conversion`（API の `djPowerConversion`。最大 10,000）で、小数第 4 位まで（`djclass.html` の `fmt` とログの `fmt_power`）。+DJ POWER の差分もこれ。`power_sum`・`max_power` は `state.json` に残しているが表示には使っていない（ゲージは削除した）
 - ニックネームは日本語・韓国語のことがあり bat に書くと化けるので、`SCRIPT_DIR/varchive.json`（UTF-8、BOM 可で `utf-8-sig`）から読む。トークンを書くことがあるので `.gitignore` 済み。見本は `varchive.example.json`
 - 外部通信なので `JacketStore` と同じく `urllib.request.build_opener()`（システムのプロキシに従う）。`OPENER` は使わない
 - 動作確認用に `--varchive-api`（ヘルプには出さない）で取得元を差し替えられる

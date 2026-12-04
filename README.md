@@ -138,8 +138,10 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ### いつ取得するか
 
-- 起動したときに 4 つのボタン数をすべて取得し、その後は 10 分ごと（`--djclass-interval`）に取り直します。ボタン数を切り替えたときは手元の値をすぐ表示します
-- リザルト画面に入ったら、そのボタン数を 30 秒後に取り直します（V-Archive に記録が反映されるのを待つため）。このブリッジは V-Archive に記録を登録しません。V-Archive に記録を登録して DJ POWER が変わると、表示が変わります
+- 起動したときに 4 つのボタン数をすべて取得し、その後は 60 秒ごと（`--djclass-interval`）に取り直します。ボタン数を切り替えたときは手元の値をすぐ表示します
+- 自己ベストを更新した（NEW RECORD の）リザルト画面から選曲画面に戻ったら、そのボタン数をすぐ取り直します。記録を更新しなかったプレイでは取り直しません。NEW RECORD の判定は楽曲情報パネルと同じです（RATE 80% 未満のリザルトなど、判定できないときは取り直しません）
+- リザルト画面から選曲画面に戻らずに次のプレイを始めたときは、すぐには取り直しません（次の定期の問い合わせで反映されます）
+- このブリッジは V-Archive に記録を登録しません。V-Archive に記録を登録して DJ POWER が変わると、表示が変わります。選曲画面に戻った時点で V-Archive にまだ記録が反映されていなければ、次の定期の問い合わせで反映されます
 - V-Archive は同時に呼ぶと 429 を返すことがあるので、1 件ずつ順番に呼びます。429 が返ったら 60 秒止めます
 - 取得に失敗しても、前回の値を表示し続けます（60 秒後に再試行）
 
@@ -322,7 +324,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `--varchive-config PATH` | DJ CLASS の設定ファイル（既定 `varchive.json`） |
 | `--varchive-nickname NAME` | V-Archive のニックネーム（`varchive.json` より優先） |
 | `--varchive-token TOKEN` | V-Archive Open API の照会トークン（`varchive.json` より優先） |
-| `--djclass-interval 秒` | DJ CLASS を問い合わせ直す間隔（最小 60、既定 600） |
+| `--djclass-interval 秒` | DJ CLASS を問い合わせ直す間隔（最小 60、既定 60） |
 | `--no-djclass` | DJ CLASS を取得しない |
 
 ## HTTP エンドポイント

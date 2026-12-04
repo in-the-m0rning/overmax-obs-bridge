@@ -118,7 +118,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ### 表示
 
-- 左にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右に DJ CLASS と DJ POWER（TOP 100 の合計）、理論上の最大値に対する割合のバーを出します
+- 左にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右に DJ CLASS と DJ POWER を出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値）で、バーは TOP 100 の合計（`djPowerSum`）の理論上の最大値（`maxDjPower`）に対する割合です
 - DJ CLASS が上がると、15 秒間カードが光って「CLASS UP!」と出ます。DJ CLASS は変わらず DJ POWER だけ上がったときは「+12.50」のように上がった分を出します
 - V-Archive にそのボタン数の DJ CLASS が無いとき（記録が足りないとき）は「NO DATA」と出ます
 - まだ曲を検出していない、`varchive.json` が無い、などで表示する値が無いあいだは何も出しません（`debug=1` で理由を表示）

@@ -79,7 +79,8 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - エラーも JSON（`success: false`・`errorCode`）。`101` ニックネームなし、`111` そのボタンの DJ CLASS なし（`no_data`。「NO DATA」と表示）。同時に呼ぶと 429 になりうるので必ず 1 件ずつ、429 のあとは 60 秒すべて止める
 - 起動時に全ボタン、その後は `--djclass-interval`（既定 600 秒）ごと。今のボタン数（`last_mode`）を先に取る。`result_seq` が変わったら（リザルト画面に入ったら）そのボタン数を `RESULT_DELAY`（30 秒）後に取り直す。失敗しても前回値を消さず、`error` だけつける（`set_dj_class_error`）
 - `last_mode` は `set_song` で更新する「最後に見た譜面のボタン数」。曲が消えても DJ CLASS の表示を続けるため、`song.mode` ではなくこれを使う
-- 値が変わったら `changed_ms`・`prev_class`・`prev_power_sum` をつける（初めて取れたときはつけない）。`djclass.html` はこれで CLASS UP! / +DJ POWER を 15 秒出す（同じ `changed_ms` では一度だけ）
+- 値が変わったら `changed_ms`・`prev_class`・`prev_power_conversion`・`prev_power_sum` をつける（初めて取れたときはつけない）。`djclass.html` はこれで CLASS UP! / +DJ POWER を 15 秒出す（同じ `changed_ms` では一度だけ）
+- 表示する DJ POWER は `power_conversion`（API の `djPowerConversion`）。ログと +DJ POWER の差分もこれ。バーだけは `power_sum / max_power`（`maxDjPower` は合計の尺度とみなしている。Wiki に明記は無い）
 - ニックネームは日本語・韓国語のことがあり bat に書くと化けるので、`SCRIPT_DIR/varchive.json`（UTF-8、BOM 可で `utf-8-sig`）から読む。トークンを書くことがあるので `.gitignore` 済み。見本は `varchive.example.json`
 - 外部通信なので `JacketStore` と同じく `urllib.request.build_opener()`（システムのプロキシに従う）。`OPENER` は使わない
 - 動作確認用に `--varchive-api`（ヘルプには出さない）で取得元を差し替えられる

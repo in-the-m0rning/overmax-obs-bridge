@@ -406,7 +406,7 @@ class BridgeState:
     def set_dj_class(self, mode: str, info: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """V-Archive から取れた DJ CLASS を保存する。値が変わったときは変わる前の値を返す（ログ用）。
 
-        すでに値を知っていたボタンで値が変わったら changed_ms と変わる前の値（prev_class・prev_power_sum）をつけ、
+        すでに値を知っていたボタンで値が変わったら changed_ms と変わる前の値（prev_class・prev_power_conversion・prev_power_sum）をつけ、
         HTML が CLASS UP などの演出を出せるようにする。初めて取れたときは演出の対象にしない
         """
         with self._lock:
@@ -417,9 +417,11 @@ class BridgeState:
             changed = any(prev.get(k) != new[k] for k in self.DJ_CLASS_FIELDS)
             if changed and prev.get("dj_class") and new.get("dj_class"):
                 new.update(changed_ms=new["fetched_ms"], prev_class=prev.get("dj_class"),
+                           prev_power_conversion=prev.get("power_conversion"),
                            prev_power_sum=prev.get("power_sum"))
             else:
                 new.update(changed_ms=prev.get("changed_ms"), prev_class=prev.get("prev_class"),
+                           prev_power_conversion=prev.get("prev_power_conversion"),
                            prev_power_sum=prev.get("prev_power_sum"))
             self.dj_class[mode] = new
             if changed or prev.get("error"):
@@ -1275,9 +1277,9 @@ class DjClassFetcher:
                     cls = (info["dj_class"] if prev.get("dj_class") == info["dj_class"]
                            else f"{prev.get('dj_class')} → {info['dj_class']}")
                     log(f"DJ CLASS {mode}: {cls}"
-                        f"（DJ POWER {fmt_power(prev.get('power_sum'))} → {fmt_power(info['power_sum'])}）")
+                        f"（DJ POWER {fmt_power(prev.get('power_conversion'))} → {fmt_power(info['power_conversion'])}）")
                 else:
-                    log(f"DJ CLASS {mode}: {info['dj_class']}（DJ POWER {fmt_power(info['power_sum'])}）")
+                    log(f"DJ CLASS {mode}: {info['dj_class']}（DJ POWER {fmt_power(info['power_conversion'])}）")
             return True, self.interval
         if code == 111:  # そのボタンの DJ CLASS 情報が無い（記録が足りない）
             if self.state.set_dj_class(mode, {"no_data": True}) is not None:

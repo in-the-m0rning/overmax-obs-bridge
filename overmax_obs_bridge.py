@@ -64,6 +64,29 @@ DEFAULT_VARCHIVE_API = "https://v-archive.net"
 VARCHIVE_CONFIG_NAME = "varchive.json"   # ニックネーム（とトークン）を書く設定ファイル。SCRIPT_DIR に置く
 DJCLASS_MODES = ("4B", "5B", "6B", "8B")
 DEFAULT_DJCLASS_INTERVAL = 600.0         # V-Archive に全ボタンを問い合わせ直す間隔（秒）
+# DJ CLASS のランク（上から順）。キーは HTML の data-tier（colors.css の文字色）と、
+# エンブレム画像 djclass_emblems/{キー}.png の名前に使う
+DJCLASS_TIERS = (
+    ("lord", "THE LORD OF DJMAX"), ("beat-maestro", "BEAT MAESTRO"), ("showstopper", "SHOWSTOPPER"),
+    ("headliner", "HEADLINER"), ("trend-setter", "TREND SETTER"), ("professional", "PROFESSIONAL"),
+    ("high-class", "HIGH CLASS"), ("pro-dj", "PRO DJ"), ("middleman", "MIDDLEMAN"), ("street-dj", "STREET DJ"),
+    ("rookie", "ROOKIE"), ("amateur", "AMATEUR"), ("trainee", "TRAINEE"), ("beginner", "BEGINNER"),
+)
+EMBLEM_DIR_NAME = "djclass_emblems"      # エンブレム画像を置くフォルダ（SCRIPT_DIR の下。ゲームの画像なので同梱しない）
+
+
+def dj_class_tier(name: Any) -> Optional[str]:
+    """V-Archive の DJ CLASS（"HIGH CLASS II" など）からランクのキー（"high-class"）を決める。
+    段階の数字（II・3 など）や空白・大文字小文字の違いは無視し、ランク名で始まるかで判断する"""
+    if not isinstance(name, str):
+        return None
+    norm = re.sub(r"[^A-Z]", "", name.upper())
+    if norm.startswith("THELORD"):
+        return "lord"
+    for key, label in sorted(DJCLASS_TIERS, key=lambda t: -len(t[1])):  # 長い名前から（PRO DJ と PROFESSIONAL など）
+        if norm.startswith(re.sub(r"[^A-Z]", "", label)):
+            return key
+    return None
 # exe（PyInstaller）で動かすときは __file__ が一時展開フォルダを指すので、exe のあるフォルダを基準にする。
 # 出力ファイル（obs_text/ など）と jackets/・cache/ の探索はこのフォルダで行う
 FROZEN = getattr(sys, "frozen", False)
@@ -412,6 +435,7 @@ class BridgeState:
         with self._lock:
             prev = self.dj_class.get(mode) or {}
             new = {k: info.get(k) for k in self.DJ_CLASS_FIELDS}
+            new["tier"] = dj_class_tier(new["dj_class"])  # ランク（文字色とエンブレム）
             new["fetched_ms"] = int(time.time() * 1000)
             new["error"] = None
             changed = any(prev.get(k) != new[k] for k in self.DJ_CLASS_FIELDS)
@@ -1387,6 +1411,21 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
             else:
                 self._send(404, "text/plain; charset=utf-8", b"jacket not found")
 
+        def _send_emblem(self, key: str) -> None:
+            # /emblem/<ランクのキー>.png。ユーザーが djclass_emblems/ に置いた画像を配る（キーは決まったものだけ）
+            key = key[:-4] if key.endswith(".png") else key
+            if key not in {k for k, _ in DJCLASS_TIERS}:
+                self._send(404, "text/plain; charset=utf-8", b"emblem not found")
+                return
+            try:
+                data = (SCRIPT_DIR / EMBLEM_DIR_NAME / f"{key}.png").read_bytes()
+            except OSError:
+                data = b""
+            if image_type(data):
+                self._send(200, image_type(data) or "image/png", data, "max-age=60")
+            else:
+                self._send(404, "text/plain; charset=utf-8", b"emblem not found")
+
         def _send_file(self, file: Path, ctype: str = "text/html; charset=utf-8") -> None:
             try:
                 body = file.read_bytes()  # 毎回読み直すので HTML・CSS の編集はリロードで反映
@@ -1412,6 +1451,8 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
                 self._send(200, "application/json; charset=utf-8", body)
             elif path.startswith("/jacket/"):
                 self._send_jacket(path[len("/jacket/"):])
+            elif path.startswith("/emblem/"):  # DJ CLASS のエンブレム（djclass_emblems/ に置いたもの）
+                self._send_emblem(path[len("/emblem/"):])
             else:
                 self._send(404, "text/plain; charset=utf-8", b"not found")
 

@@ -18,10 +18,13 @@
     accent=C5F04A                アクセント色を直接指定する場合（# なし）
     mode=6B                      今のボタン数に関係なく、指定したボタン数を表示
     power=0                      DJ POWER の欄とバーを出さない
-    colors=0                     ボタン数を色分けしない（アクセント色のバッジ）
+    emblem=0                     エンブレムを出さない
+    colors=0                     ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字）
     debug=1                      未設定・未取得のときに理由を表示
 
-  ボタン数の色は colors.css で変更できます（ほかの HTML と共通）。
+  ボタン数の色とクラス名の文字色（ランクごと）は colors.css で変更できます（ほかの HTML と共通）。
+  エンブレムは、ブリッジと同じフォルダの djclass_emblems/ に置いた画像（{ランク}.png）を表示します。
+  画像が無いランクでは、エンブレムを出さずにクラス名を横いっぱいに表示します。
 -->
 <link rel="stylesheet" href="/colors.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -70,7 +73,19 @@
   #gain.show { display: block; animation: pop .4s cubic-bezier(.2, 1.6, .4, 1); }
   @keyframes pop { from { opacity: 0; transform: rotate(2deg) scale(.6); } to { opacity: 1; transform: rotate(2deg); } }
 
-  #body { display: flex; flex-direction: column; justify-content: space-between; height: 164px; }
+  /* 左: エンブレム（上の段と中の段にまたがる）、右: ボタン数と DJ CLASS、下の段: DJ POWER（横いっぱい） */
+  #body {
+    height: 164px; display: grid; grid-template-columns: 117px minmax(0, 1fr); grid-template-rows: 34px 1fr 34px;
+    column-gap: 16px; align-items: center;
+  }
+  #emblem-box { grid-column: 1; grid-row: 1 / 3; width: 117px; height: 102px; align-self: center; }
+  #emblem { display: block; width: 117px; height: 102px; object-fit: contain; opacity: 0; transition: opacity .35s ease; }
+  #emblem.ok { opacity: 1; }
+  .top { grid-column: 2; grid-row: 1; }
+  #class { grid-column: 2; grid-row: 2; }
+  .bottom { grid-column: 1 / 3; grid-row: 3; }
+  body.no-emblem #body { grid-template-columns: 0 minmax(0, 1fr); column-gap: 0; }
+  body.no-emblem #emblem-box { display: none; }
   #body.swap { animation: swap .4s cubic-bezier(.2, 1.6, .4, 1); }
   @keyframes swap { from { opacity: 0; transform: translate(-8px, 4px); } to { opacity: 1; transform: none; } }
 
@@ -86,10 +101,16 @@
   #mode[data-mode] { background: var(--c, var(--accent)); }
   #src { font-size: 13px; font-weight: 700; letter-spacing: .08em; color: var(--sub); }
 
-  /* 中の段: DJ CLASS（長いものは 34px → 22px まで縮める） */
+  /* 中の段: DJ CLASS（長いものは 34px → 18px まで縮める） */
   #class {
     width: 100%; font-family: var(--black); font-size: 34px; line-height: 1.1; letter-spacing: .01em;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* ランクごとの文字色（colors.css の data-tier）。THE LORD OF DJMAX は縦グラデーション */
+  #class[data-tier] { color: var(--tier, var(--text)); }
+  #class[data-tier="lord"] {
+    background-image: var(--tier-gradient); -webkit-background-clip: text; background-clip: text;
+    color: transparent; -webkit-text-fill-color: transparent;
   }
   #class.none { font-family: var(--jp); font-weight: 700; font-size: 24px; color: var(--sub); }
 
@@ -112,11 +133,12 @@
   #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; color: var(--sub); display: none; }
 </style>
 </head>
-<body>
+<body class="no-emblem">
   <div id="panel">
     <div id="tag">DJ CLASS</div>
     <div id="gain"></div>
     <div id="body">
+      <div id="emblem-box"><img id="emblem" alt=""></div>
       <div class="top"><span id="mode"></span><span id="src">V-ARCHIVE</span></div>
       <div id="class" class="none">—</div>
       <div class="bottom">
@@ -142,6 +164,7 @@
   const opt = {
     mode: (q.get("mode") || "").toUpperCase(),
     power: q.get("power") !== "0",
+    emblem: q.get("emblem") !== "0",
     colors: q.get("colors") !== "0",
     debug: q.get("debug") === "1",
     poll: Math.max(150, Number(q.get("poll")) || 400),
@@ -154,7 +177,28 @@
   const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
   const fmtGain = v => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  let lastVersion = -1, lastMode = "", upTimer = null, upKey = "";
+  let lastVersion = -1, lastMode = "", upTimer = null, upKey = "", emblemTier;
+
+  // エンブレム: djclass_emblems/{ランク}.png を読み込めたら出す。無ければエンブレムの列ごと消して、クラス名を横いっぱいに
+  function setEmblem(tier) {
+    if (!opt.emblem) tier = null;
+    if (tier === emblemTier) return;
+    emblemTier = tier;
+    const img = $("emblem");
+    if (!tier) { img.classList.remove("ok"); document.body.classList.add("no-emblem"); fitClass(); return; }
+    const src = "/emblem/" + tier + ".png";
+    const pre = new Image();
+    pre.onload = () => {
+      if (emblemTier !== tier) return;
+      img.src = src; img.classList.add("ok");
+      document.body.classList.remove("no-emblem"); fitClass();
+    };
+    pre.onerror = () => {
+      if (emblemTier !== tier) return;
+      img.classList.remove("ok"); document.body.classList.add("no-emblem"); fitClass();
+    };
+    pre.src = src;
+  }
 
   // 地の色の明るさから、黒と白のうちコントラストが高い方を文字色にする（panel.html と同じ処理）
   function ink(el) {
@@ -182,7 +226,8 @@
     if (el.classList.contains("none")) { el.style.fontSize = ""; return; }
     let size = 34;
     el.style.fontSize = size + "px";
-    while (el.scrollWidth > el.clientWidth + 1 && size > 22) {
+    // 1px 未満のはみ出しでも省略記号（…）が出るので、余裕を持たせずに比べる
+    while (el.scrollWidth > el.clientWidth && size > 18) {
       size -= 1;
       el.style.fontSize = size + "px";
     }
@@ -210,7 +255,8 @@
     if (left <= 0) return;
     const diff = typeof d.power_conversion === "number" && typeof d.prev_power_conversion === "number"
       ? d.power_conversion - d.prev_power_conversion : null;
-    const classUp = d.prev_class && d.dj_class && d.prev_class !== d.dj_class;
+    // クラスが変わっても、DJ POWER が下がっていれば（記録の削除など）CLASS UP! にしない
+    const classUp = d.prev_class && d.dj_class && d.prev_class !== d.dj_class && !(diff !== null && diff < 0);
     if (!classUp && !(diff > 0)) return;  // 下がったとき（記録の削除など）は何も出さない
     if (classUp) {
       tag.textContent = "CLASS UP!";
@@ -227,6 +273,8 @@
     const clsEl = $("class");
     clsEl.textContent = text;
     clsEl.classList.add("none");
+    delete clsEl.dataset.tier;
+    setEmblem(null);
     $("power-value").textContent = "—";
     $("bar").style.width = "0";
     fitClass();
@@ -270,6 +318,10 @@
       clsEl.textContent = "NO DATA";  // V-Archive にこのボタン数の DJ CLASS が無い
       clsEl.classList.add("none");
     }
+    // ランク（ブリッジが DJ CLASS の名前から決めた tier）ごとの文字色とエンブレム
+    const tier = d.dj_class && d.tier ? d.tier : null;
+    if (opt.colors && tier) clsEl.dataset.tier = tier; else delete clsEl.dataset.tier;
+    setEmblem(tier);
     $("power-value").textContent = fmt(d.power_conversion);
     // バーは TOP 100 の合計（djPowerSum）の、理論上の最大値（maxDjPower）に対する割合
     $("bar").style.width = (typeof d.power_sum === "number" && d.max_power > 0

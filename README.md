@@ -43,7 +43,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
 - `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `colors.css` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
-- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。DJ CLASS の設定ファイル `varchive.json` も exe と同じフォルダに置きます
+- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
 
@@ -111,6 +111,31 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - ニックネームは日本語・韓国語でもかまいません。bat やショートカットに書くと文字化けするので、`varchive.json` に書きます（`--varchive-nickname` でも指定できます）
 - `token` は V-Archive の Open API 照会トークンです。書くとニックネームより優先して、トークン用の API で取得します。ニックネームだけで取得できるので、通常は空のままで構いません。`varchive.json` は `.gitignore` 済みです
 
+### エンブレム（任意）
+
+`djclass_emblems/` フォルダ（ブリッジと同じ場所）にランクごとのエンブレム画像を置くと、パネルの左に表示します。ゲームの画像なので、このリポジトリには入れていません（`.gitignore` 済み）。
+
+| ファイル名 | ランク |
+| --- | --- |
+| `lord.png` | THE LORD OF DJMAX |
+| `beat-maestro.png` | BEAT MAESTRO |
+| `showstopper.png` | SHOWSTOPPER |
+| `headliner.png` | HEADLINER |
+| `trend-setter.png` | TREND SETTER |
+| `professional.png` | PROFESSIONAL |
+| `high-class.png` | HIGH CLASS |
+| `pro-dj.png` | PRO DJ |
+| `middleman.png` | MIDDLEMAN |
+| `street-dj.png` | STREET DJ |
+| `rookie.png` | ROOKIE |
+| `amateur.png` | AMATEUR |
+| `trainee.png` | TRAINEE |
+| `beginner.png` | BEGINNER |
+
+- 背景が透明な PNG を想定しています。表示する大きさは 117 × 102 です（縦横比は保ったまま収めます）
+- 画像が無いランクでは、エンブレムを出さずにクラス名を横いっぱいに表示します
+- 画像を差し替えたら、OBS でソースを右クリック →「更新」します（ブリッジの再起動は不要）
+
 ### いつ取得するか
 
 - 起動したときに 4 つのボタン数をすべて取得し、その後は 10 分ごと（`--djclass-interval`）に取り直します。ボタン数を切り替えたときは手元の値をすぐ表示します
@@ -120,7 +145,8 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ### 表示
 
-- 上の段にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、中の段に DJ CLASS、下の段に DJ POWER の欄とバーを出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値）で、バーは TOP 100 の合計（`djPowerSum`）の理論上の最大値（`maxDjPower`）に対する割合です
+- 左にエンブレム（置いたときだけ）、右の上の段にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右の中の段に DJ CLASS、下の段に DJ POWER の欄とバーを出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値）で、バーは TOP 100 の合計（`djPowerSum`）の理論上の最大値（`maxDjPower`）に対する割合です
+- DJ CLASS の文字は、ゲームの DJ CLASS EMBLEMS の一覧と同じく、ランクごとの色にします（THE LORD OF DJMAX は上がピンク・下が水色のグラデーション）。ランクはクラス名の先頭で判断します（`HIGH CLASS II` → HIGH CLASS）。色は `colors.css` の `--tier-…` で変えられます
 - 長い DJ CLASS は自動で縮小します
 - DJ CLASS が上がると、15 秒間、左上のタグが「CLASS UP!」になります（楽曲情報パネルの NEW RECORD! と同じく、色が変わって揺れます）。DJ POWER が上がったときは、右上に「+9.27」のように上がった分を出します
 - V-Archive にそのボタン数の DJ CLASS が無いとき（記録が足りないとき）は「NO DATA」と出ます
@@ -133,7 +159,8 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `accent=C5F04A` | アクセント色を直接指定（`#` なし） |
 | `mode=6B` | 今のボタン数に関係なく、指定したボタン数を表示 |
 | `power=0` | DJ POWER の欄とバーを出さない |
-| `colors=0` | ボタン数を色分けしない（アクセント色のバッジ） |
+| `emblem=0` | エンブレムを出さない |
+| `colors=0` | ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字） |
 | `debug=1` | 未設定・未取得のときに状態を表示 |
 
 ## オーバーレイの URL パラメータ
@@ -309,6 +336,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト・DJ CLASS） |
 | `/jacket/{song_id}.jpg` | 曲ごとのジャケット |
 | `/jacket/current.jpg` | 現在の曲のジャケット |
+| `/emblem/{ランク}.png` | DJ CLASS のエンブレム（`djclass_emblems/` に置いたもの） |
 
 ## うまく表示されないとき
 

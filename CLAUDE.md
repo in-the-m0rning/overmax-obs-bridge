@@ -43,7 +43,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 | `phase_loop` | 0.5 秒ごとに `update_phase()` を呼ぶ。時間の経過だけで変わる `phase`（Unknown が続いたらプレイ中）を反映して `version` を進める |
 | `PlayRecorder.run` | `result_seq` が変わったら（リザルト画面に入ったら）画面を OCR して、1 プレイ 1 行を `play_records.csv` に追記する。NEW RECORD ならリザルト画面を `screenshots/` に保存する。`--no-record` と `--no-screenshot` の両方のときは起動しない |
 | `DjClassFetcher.run` | `varchive.json`（または `--varchive-nickname`/`--varchive-token`）があるときだけ起動。V-Archive Open API から 4B〜8B の DJ CLASS を取って `set_dj_class` で入れる |
-| メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/panel-vertical`・`/djclass`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg` |
+| メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/panel-vertical`・`/djclass`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg`・`/emblem/{tier}.png` |
 
 - **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
 - **接続先の解決**: `endpoint_candidates()` が `--overmax-dir`、`OVERMAX_DATA_DIR`、`%LOCALAPPDATA%\Overmax`、スクリプトのフォルダ、カレントの `cache/ipc_endpoint.json` を候補にし、更新日時が一番新しいものを使う。ポータブル版の Overmax（overmax.exe の横に cache/ がある）は `--overmax-dir` を指定しないと見つからない（接続は既定ポート 30110 で成功してしまうので気づきにくい）
@@ -80,6 +80,8 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - 起動時に全ボタン、その後は `--djclass-interval`（既定 600 秒）ごと。今のボタン数（`last_mode`）を先に取る。`result_seq` が変わったら（リザルト画面に入ったら）そのボタン数を `RESULT_DELAY`（30 秒）後に取り直す。失敗しても前回値を消さず、`error` だけつける（`set_dj_class_error`）
 - `last_mode` は `set_song` で更新する「最後に見た譜面のボタン数」。曲が消えても DJ CLASS の表示を続けるため、`song.mode` ではなくこれを使う
 - 値が変わったら `changed_ms`・`prev_class`・`prev_power_conversion`・`prev_power_sum` をつける（初めて取れたときはつけない）。`djclass.html` はこれで CLASS UP! / +DJ POWER を 15 秒出す（同じ `changed_ms` では一度だけ）
+- `tier` は `dj_class_tier()` が DJ CLASS の名前から決めるランクのキー（`high-class` など。`DJCLASS_TIERS`）。英字以外を除いた大文字で、ランク名で始まるかを長い名前から順に見る（`PRO DJ` と `PROFESSIONAL` を取り違えないため）。`djclass.html` は `data-tier` をつけ、`colors.css` の `--tier`（LORD は `--tier-gradient` の縦グラデーション）で文字色を決める。色はゲームの DJ CLASS EMBLEMS の一覧画像のランク名の色
+- エンブレムは `SCRIPT_DIR/djclass_emblems/{tier}.png` をユーザーが置く（ゲームの画像なので同梱せず `.gitignore` 済み）。`/emblem/{tier}.png` で配る。キーは `DJCLASS_TIERS` にあるものだけ受け付ける（パスに使うため）。HTML は読み込めたときだけ左に 117×102 で出し、無ければ `no-emblem` でクラス名を横いっぱいにする
 - 表示する DJ POWER は `power_conversion`（API の `djPowerConversion`）。ログと +DJ POWER の差分もこれ。バーだけは `power_sum / max_power`（`maxDjPower` は合計の尺度とみなしている。Wiki に明記は無い）
 - ニックネームは日本語・韓国語のことがあり bat に書くと化けるので、`SCRIPT_DIR/varchive.json`（UTF-8、BOM 可で `utf-8-sig`）から読む。トークンを書くことがあるので `.gitignore` 済み。見本は `varchive.example.json`
 - 外部通信なので `JacketStore` と同じく `urllib.request.build_opener()`（システムのプロキシに従う）。`OPENER` は使わない
@@ -120,4 +122,4 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ## その他
 
 - `.gitattributes`: `*.bat` は CRLF、それ以外（py/html/md）は LF
-- `obs_text/`・`jacket_cache/`・`bridge_events.log*`・`play_records*.csv`・`ocr_failed/`・`screenshots/` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み。ユーザーの設定 `varchive.json` も `.gitignore` 済み
+- `obs_text/`・`jacket_cache/`・`bridge_events.log*`・`play_records*.csv`・`ocr_failed/`・`screenshots/` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み。ユーザーの設定 `varchive.json` と、ユーザーが置くエンブレム画像 `djclass_emblems/` も `.gitignore` 済み

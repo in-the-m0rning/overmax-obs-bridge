@@ -36,6 +36,42 @@
 [data-mode="6B"] { --c: var(--mode-6b); }
 [data-mode="8B"] { --c: var(--mode-8b); }
 
+/* ── DJ CLASS のランク（djclass.html のクラス名の文字色） ───────
+   ゲームの DJ CLASS EMBLEMS の一覧画像で、ランク名の文字に使われている色。
+   THE LORD OF DJMAX だけは上がピンク・下が水色の縦グラデーション */
+:root {
+  --tier-lord-top: #FDCBFF;
+  --tier-lord-bottom: #B8EAFF;
+  --tier-beat-maestro: #FF5562;
+  --tier-showstopper: #FF624E;
+  --tier-headliner: #FF7632;
+  --tier-trend-setter: #FC9925;
+  --tier-professional: #FFC328;
+  --tier-high-class: #F2E951;
+  --tier-pro-dj: #CCF81D;
+  --tier-middleman: #79E55E;
+  --tier-street-dj: #62CFA8;
+  --tier-rookie: #49CCC6;
+  --tier-amateur: #5FC2D4;
+  --tier-trainee: #98C6EB;
+  --tier-beginner: #A4A4A4;
+}
+[data-tier="lord"]         { --tier: var(--tier-lord-top);
+                             --tier-gradient: linear-gradient(to bottom, var(--tier-lord-top) 45%, var(--tier-lord-bottom) 70%); }
+[data-tier="beat-maestro"] { --tier: var(--tier-beat-maestro); }
+[data-tier="showstopper"]  { --tier: var(--tier-showstopper); }
+[data-tier="headliner"]    { --tier: var(--tier-headliner); }
+[data-tier="trend-setter"] { --tier: var(--tier-trend-setter); }
+[data-tier="professional"] { --tier: var(--tier-professional); }
+[data-tier="high-class"]   { --tier: var(--tier-high-class); }
+[data-tier="pro-dj"]       { --tier: var(--tier-pro-dj); }
+[data-tier="middleman"]    { --tier: var(--tier-middleman); }
+[data-tier="street-dj"]    { --tier: var(--tier-street-dj); }
+[data-tier="rookie"]       { --tier: var(--tier-rookie); }
+[data-tier="amateur"]      { --tier: var(--tier-amateur); }
+[data-tier="trainee"]      { --tier: var(--tier-trainee); }
+[data-tier="beginner"]     { --tier: var(--tier-beginner); }
+
 /* ── BEST / RATE 欄の見出し（panel のみ） ─────────── */
 [data-best="mc"] { --c: var(--best-mc); }
 [data-best="pp"] { --c: var(--best-pp); }

@@ -63,7 +63,7 @@ DEFAULT_JACKET_URL = "https://v-archive.net/s3/images/jackets/{song_id}.jpg"
 DEFAULT_VARCHIVE_API = "https://v-archive.net"
 VARCHIVE_CONFIG_NAME = "varchive.json"   # ニックネーム（とトークン）を書く設定ファイル。SCRIPT_DIR に置く
 DJCLASS_MODES = ("4B", "5B", "6B", "8B")
-DEFAULT_DJCLASS_INTERVAL = 600.0         # V-Archive に全ボタンを問い合わせ直す間隔（秒）
+DEFAULT_DJCLASS_INTERVAL = 60.0         # V-Archive に全ボタンを問い合わせ直す間隔（秒）
 # DJ CLASS のランク（上から順）。キーは HTML の data-tier（colors.css の文字色）と、
 # エンブレム画像 djclass_emblems/{キー}.png の名前に使う
 DJCLASS_TIERS = (

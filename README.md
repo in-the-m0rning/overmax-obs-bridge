@@ -105,7 +105,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
    }
    ```
 
-3. ブリッジを起動し直す。ブリッジの画面に `DJ CLASS 6B: HIGH CLASS II（DJ POWER 7,400.10）` のような行が出れば取得できています
+3. ブリッジを起動し直す。ブリッジの画面に `DJ CLASS 6B: HIGH CLASS II（DJ POWER 7,400.1000）` のような行が出れば取得できています
 4. OBS でブラウザソースを追加する: URL `http://127.0.0.1:30250/djclass`、幅 440・高さ 216、位置 X1456・Y840。**見出しレイヤーより上に置いてください**（左上のタグが CLASS UP! に変わるのを見せるため。タグは見出しレイヤーの DJ CLASS と同じ位置・大きさです）。レイアウトの palette を pop 以外にしているときは、URL に `?palette=lime` などを付けます
 
 - ニックネームは日本語・韓国語でもかまいません。bat やショートカットに書くと文字化けするので、`varchive.json` に書きます（`--varchive-nickname` でも指定できます）
@@ -147,10 +147,10 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ### 表示
 
-- 左にエンブレム（置いたときだけ）、右の上の段にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右の中の段に DJ CLASS、下の段に DJ POWER の欄とバーを出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値）で、バーは TOP 100 の合計（`djPowerSum`）の理論上の最大値（`maxDjPower`）に対する割合です
+- 左にエンブレム（置いたときだけ）、右の上の段にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右の中の段に DJ CLASS、下の段の右端に DJ POWER を出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値。最大 10,000）で、小数第 4 位まで表示します（小数点以下は少し小さく暗く。色は `djclass.html` の `--sub`）
 - DJ CLASS の文字は、ゲームの DJ CLASS EMBLEMS の一覧と同じく、ランクごとの色にします（THE LORD OF DJMAX は上がピンク・下が水色のグラデーション）。ランクはクラス名の先頭で判断します（`HIGH CLASS II` → HIGH CLASS）。色は `colors.css` の `--tier-…` で変えられます
 - 長い DJ CLASS は自動で縮小します
-- DJ CLASS が上がると、15 秒間、左上のタグが「CLASS UP!」になります（楽曲情報パネルの NEW RECORD! と同じく、色が変わって揺れます）。DJ POWER が上がったときは、右上に「+9.27」のように上がった分を出します
+- DJ CLASS が上がると、15 秒間、左上のタグが「CLASS UP!」になります（楽曲情報パネルの NEW RECORD! と同じく、色が変わって揺れます）。DJ POWER が上がったときは、右上に「+9.2700」のように上がった分を出します
 - V-Archive にそのボタン数の DJ CLASS が無いとき（記録が足りないとき）は「NO DATA」と出ます
 - まだ曲を検出していない、`varchive.json` が無い、などで表示する値が無いあいだも、パネルは「—」を出したまま残ります（背景画像の仮テキストを覆うため。`debug=1` で理由を表示）
 - テキストソースで使うときは `obs_text\dj_class.txt`（今のボタン数の DJ CLASS）を読み込みます
@@ -160,7 +160,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `palette=pop` / `lime` / `pink` / `cyan` | 配色（レイアウトの palette と同じものを指定。既定 `pop`。pop ではこのパネルはライム） |
 | `accent=C5F04A` | アクセント色を直接指定（`#` なし） |
 | `mode=6B` | 今のボタン数に関係なく、指定したボタン数を表示 |
-| `power=0` | DJ POWER の欄とバーを出さない |
+| `power=0` | DJ POWER の欄を出さない |
 | `emblem=0` | エンブレムを出さない |
 | `colors=0` | ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字） |
 | `debug=1` | 未設定・未取得のときに状態を表示 |

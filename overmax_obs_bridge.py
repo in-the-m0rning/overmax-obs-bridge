@@ -1269,7 +1269,8 @@ class VArchiveClient:
 
 
 def fmt_power(v: Any) -> str:
-    return f"{v:,.2f}" if isinstance(v, (int, float)) else "-"
+    """DJ POWER（djPowerConversion。最大 10,000）を小数第 4 位まで。djclass.html と同じ"""
+    return f"{v:,.4f}" if isinstance(v, (int, float)) else "-"
 
 
 class DjClassFetcher:

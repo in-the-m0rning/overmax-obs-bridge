@@ -31,7 +31,7 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | 配信レイアウトのパネル | ブラウザ | URL `http://127.0.0.1:30250/panel`、幅 692・高さ 216、位置 X24・Y840 |
 | 縦画面レイアウトのパネル | ブラウザ | URL `http://127.0.0.1:30250/panel-vertical`、幅 1040・高さ 280、位置 X20・Y0（縦キャンバス 1080×1920） |
 | ジャケットだけ | ブラウザ | URL `http://127.0.0.1:30250/?view=jacket`、幅・高さを同じ値に |
-| DJ CLASS（今のボタン数） | ブラウザ | URL `http://127.0.0.1:30250/djclass`、幅 360・高さ 90（[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
+| 配信レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass`、幅 440・高さ 216、位置 X1456・Y840（[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
 | 文字だけ | テキスト (GDI+) | 「ファイルからの読み取り」で `obs_text\now_playing.txt` など |
 | ジャケット画像 | 画像 | `obs_text\jacket.jpg`（曲が変わると自動で再読み込み） |
 
@@ -91,6 +91,8 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 今プレイしているボタン数（4B / 5B / 6B / 8B）の DJ CLASS を、[V-Archive](https://v-archive.net) の Open API から取得して表示します。選曲画面でボタン数を切り替えると、表示もそのボタン数に切り替わります。
 
+「DJMAX Twitch配信レイアウト」（ネオブルータリズム版）の右下にある DJ CLASS パネル（440 × 216）と同じデザインで、仮のテキスト部分を実際の値に置き換えます。[配信レイアウト用パネル](#配信レイアウト用パネルpanelhtml)と同じく、パネルの内側は不透明で、外枠の線と色付きの影は背景画像側のものが見えます。
+
 ### 設定
 
 1. `varchive.example.json` をコピーして、同じフォルダに `varchive.json` という名前で保存する（exe 版は exe と同じフォルダ）
@@ -104,7 +106,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
    ```
 
 3. ブリッジを起動し直す。ブリッジの画面に `DJ CLASS 6B: HIGH CLASS II（DJ POWER 7,400.10）` のような行が出れば取得できています
-4. OBS でブラウザソースを追加する: URL `http://127.0.0.1:30250/djclass`、幅 360・高さ 90
+4. OBS でブラウザソースを追加する: URL `http://127.0.0.1:30250/djclass`、幅 440・高さ 216、位置 X1456・Y840。**見出しレイヤーより上に置いてください**（左上のタグが CLASS UP! に変わるのを見せるため。タグは見出しレイヤーの DJ CLASS と同じ位置・大きさです）。レイアウトの palette を pop 以外にしているときは、URL に `?palette=lime` などを付けます
 
 - ニックネームは日本語・韓国語でもかまいません。bat やショートカットに書くと文字化けするので、`varchive.json` に書きます（`--varchive-nickname` でも指定できます）
 - `token` は V-Archive の Open API 照会トークンです。書くとニックネームより優先して、トークン用の API で取得します。ニックネームだけで取得できるので、通常は空のままで構いません。`varchive.json` は `.gitignore` 済みです
@@ -118,20 +120,20 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ### 表示
 
-- 左にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右に DJ CLASS と DJ POWER を出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値）で、バーは TOP 100 の合計（`djPowerSum`）の理論上の最大値（`maxDjPower`）に対する割合です
-- DJ CLASS が上がると、15 秒間カードが光って「CLASS UP!」と出ます。DJ CLASS は変わらず DJ POWER だけ上がったときは「+12.50」のように上がった分を出します
+- 上の段にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、中の段に DJ CLASS、下の段に DJ POWER の欄とバーを出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値）で、バーは TOP 100 の合計（`djPowerSum`）の理論上の最大値（`maxDjPower`）に対する割合です
+- 長い DJ CLASS は自動で縮小します
+- DJ CLASS が上がると、15 秒間、左上のタグが「CLASS UP!」になります（楽曲情報パネルの NEW RECORD! と同じく、色が変わって揺れます）。DJ POWER が上がったときは、右上に「+9.27」のように上がった分を出します
 - V-Archive にそのボタン数の DJ CLASS が無いとき（記録が足りないとき）は「NO DATA」と出ます
-- まだ曲を検出していない、`varchive.json` が無い、などで表示する値が無いあいだは何も出しません（`debug=1` で理由を表示）
+- まだ曲を検出していない、`varchive.json` が無い、などで表示する値が無いあいだも、パネルは「—」を出したまま残ります（背景画像の仮テキストを覆うため。`debug=1` で理由を表示）
 - テキストソースで使うときは `obs_text\dj_class.txt`（今のボタン数の DJ CLASS）を読み込みます
 
 | パラメータ | 内容 |
 | --- | --- |
+| `palette=pop` / `lime` / `pink` / `cyan` | 配色（レイアウトの palette と同じものを指定。既定 `pop`。pop ではこのパネルはライム） |
+| `accent=C5F04A` | アクセント色を直接指定（`#` なし） |
 | `mode=6B` | 今のボタン数に関係なく、指定したボタン数を表示 |
-| `power=0` | DJ POWER の行とバーを隠す |
-| `label=0` | 「DJ CLASS」の小見出しを隠す |
-| `colors=0` | ボタン数を色分けしない（灰色のバッジ） |
-| `align=right` | 右寄せ |
-| `scenes=Freestyle,ResultFreestyle` | 指定したシーンのときだけ表示 |
+| `power=0` | DJ POWER の欄とバーを出さない |
+| `colors=0` | ボタン数を色分けしない（アクセント色のバッジ） |
 | `debug=1` | 未設定・未取得のときに状態を表示 |
 
 ## オーバーレイの URL パラメータ

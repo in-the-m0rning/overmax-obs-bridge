@@ -147,7 +147,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ### 表示
 
-- 左にエンブレム（置いたときだけ）、右の上の段にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右の中の段に DJ CLASS、下の段に DJ POWER を出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値。最大 10,000）で、小数第 4 位まで表示します（小数点以下は少し小さく暗く。色は `djclass.html` の `--sub`）
+- 左にエンブレム（置いたときだけ）、右の上の段にボタン数のバッジ（色は [colors.css](#色分けcolorscss) のボタン数の色）、右の中の段に DJ CLASS、下の段の右端に DJ POWER を出します。DJ POWER の数値は V-Archive の `djPowerConversion`（TOP 100 の合計から換算した値。最大 10,000）で、小数第 4 位まで表示します（小数点以下は少し小さく暗く。色は `djclass.html` の `--sub`）
 - DJ CLASS の文字は、ゲームの DJ CLASS EMBLEMS の一覧と同じく、ランクごとの色にします（THE LORD OF DJMAX は上がピンク・下が水色のグラデーション）。ランクはクラス名の先頭で判断します（`HIGH CLASS II` → HIGH CLASS）。色は `colors.css` の `--tier-…` で変えられます
 - 長い DJ CLASS は自動で縮小します
 - DJ CLASS が上がると、15 秒間、左上のタグが「CLASS UP!」になります（楽曲情報パネルの NEW RECORD! と同じく、色が変わって揺れます）。DJ POWER が上がったときは、右上に「+9.2700」のように上がった分を出します

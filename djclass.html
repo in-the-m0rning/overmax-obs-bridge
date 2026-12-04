@@ -115,7 +115,8 @@
   #class.none { font-family: var(--jp); font-weight: 700; font-size: 24px; color: var(--sub); }
 
   /* 下の段: DJ POWER（楽曲情報パネルの BEST 欄と同じ形）。最大 10,000.0000 まで収まる */
-  .bottom { display: flex; flex-direction: row; align-items: center; gap: 14px; min-height: 34px; }
+  /* DJ POWER の欄はパネルの右端に寄せる（右端が固定なので、桁が増えても数字は右揃え） */
+  .bottom { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: 14px; min-height: 34px; padding-right: 3px; }
   #power {
     flex: 0 0 auto; height: 30px; box-sizing: border-box;
     display: flex; flex-direction: row; align-items: stretch;

@@ -222,6 +222,8 @@ def chart_key(d: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
 class BridgeState:
     def __init__(self, select_grace: float = DEFAULT_SELECT_GRACE) -> None:
         self._lock = threading.Lock()
+        # リザルト画面に入ったこと（result_seq の変化）を PlayRecorder にすぐ知らせるための条件変数
+        self._result_cond = threading.Condition(self._lock)
         self._now = time.monotonic  # テストで差し替えられるように
         self.select_grace = select_grace
         self.connected = False
@@ -287,6 +289,7 @@ class BridgeState:
                             and self.display_scene != "Unknown"):
                         self.result_seq += 1
                         self.result_entered_ms = int(time.time() * 1000)
+                        self._result_cond.notify_all()
                     self.display_scene = scene
                 self._update_phase_locked()
                 self._touch()
@@ -333,6 +336,12 @@ class BridgeState:
     def in_result(self) -> bool:
         with self._lock:
             return self.display_scene.startswith("Result")
+
+    def wait_result_seq(self, seen: int, timeout: float) -> int:
+        """result_seq が seen から変わる（リザルト画面に入る）まで最大 timeout 秒待ち、そのときの result_seq を返す"""
+        with self._result_cond:
+            self._result_cond.wait_for(lambda: self.result_seq != seen, timeout)
+            return self.result_seq
 
     def record_snapshot(self) -> Dict[str, Any]:
         """プレイ記録用に、リザルト画面の番号と楽曲・結果・プレイ前の自己ベストをまとめて取る"""
@@ -798,6 +807,58 @@ def filename_part(text: str, limit: int = 80) -> str:
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", text).strip()[:limit].strip()
 
 
+class ResultShooter:
+    """リザルト画面に入った直後から、ゲーム画面を INTERVAL 秒ごとに撮り続けるスレッド（1 プレイに 1 つ）。
+
+    OCR は 1 回の読み取りに数秒かかるので、読み終わってから撮ると、すぐにリザルト画面を抜けたときに撮れない。
+    そこで撮るのは OCR と切り離して先に始め、保存に使う 1 枚は finish() で選ぶ:
+    NEW RECORD の帯が写っている最新の画面 → 無ければ、生の scene が Result のときに撮った最新の画面。
+    帯が写っているかで選ぶのは、抜ける直前（Overmax の認識が切り替わる前）の暗転途中の画面を避けるため"""
+
+    INTERVAL = 0.2
+    MAX_WAIT = 15.0  # PlayRecorder.MAX_WAIT より長く。これを過ぎたら撮るのをやめる（それまでに撮れた画面は使う）
+
+    def __init__(self, state: BridgeState, seq: int, window_title: str) -> None:
+        self.state, self.seq, self.window_title = state, seq, window_title
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._shot: Optional[Tuple[int, int, bytes]] = None       # 最新の画面
+        self._band_shot: Optional[Tuple[int, int, bytes]] = None  # NEW RECORD の帯が写っている最新の画面
+        self._error = ""
+
+    def start(self) -> "ResultShooter":
+        self._thread.start()
+        return self
+
+    def _run(self) -> None:
+        started = time.time()
+        while not self._done.is_set() and time.time() - started < self.MAX_WAIT:
+            snap = self.state.record_snapshot()
+            if snap["seq"] != self.seq or not snap["in_result"]:
+                return  # リザルト画面を抜けた。それまでに撮れた画面を使う
+            # display_scene は認識が途切れてもリザルトのままなので、暗転などを撮らないよう生の値で確かめる
+            if snap["scene"].startswith("Result"):
+                try:
+                    img = result_ocr.grab_game(self.window_title)
+                except Exception as e:  # noqa: BLE001
+                    self._error = f"撮影に失敗しました: {e!r}"
+                else:
+                    if self.state.record_snapshot()["scene"].startswith("Result"):  # 撮っている間に切り替わっていない
+                        self._shot = img
+                        if result_ocr.band_is_new_record_bgra(*img):
+                            self._band_shot = img
+            self._done.wait(self.INTERVAL)
+
+    def finish(self) -> Tuple[Optional[Tuple[int, int, bytes]], str]:
+        """撮るのをやめ、保存に使う画面を返す。戻り値は (result_ocr.grab_game の画像, 撮れなかった理由)"""
+        self._done.set()
+        self._thread.join(2.0)
+        shot = self._band_shot or self._shot
+        if shot is not None:
+            return shot, ""
+        return None, self._error or "リザルト画面を認識している間に撮れませんでした"
+
+
 class PlayRecorder:
     """リザルト画面に入るたびに、画面を OCR して 1 プレイ分の記録を CSV に追記し、
     NEW RECORD ならそのリザルト画面のスクリーンショットを保存するスレッド"""
@@ -806,10 +867,6 @@ class PlayRecorder:
     INTERVAL = 0.5      # 読み直しの間隔（カウントアップ演出が終わるのを待つため、同じ値が 2 回続くまで読む）
     MAX_WAIT = 12.0     # この時間で読み切れなければ諦める
     FAILED_KEEP = 30    # 読み取りに失敗したときの画像を残す枚数
-    # スクリーンショットは、OCR で同じ値を 2 回続けて読めたらその直後に撮る。それ以外（OCR を使わない・読めなかった）は、
-    # カウントアップ演出の途中を撮らないよう、リザルト画面に入ってからこの秒数より後に撮る
-    SHOT_MIN_DELAY = 1.0
-    SHOT_RETRY = 1.0    # 撮るときに画面認識が途切れていたら（Unknown）、リザルト画面に戻るのをこの秒数まで待つ
 
     def __init__(self, state: BridgeState, writer: Optional[PlayRecordWriter], reader: Any,
                  window_title: str, disabled_reason: str, failed_dir: Path,
@@ -831,17 +888,20 @@ class PlayRecorder:
                 self.reader, self.disabled_reason = None, f"init:{type(e).__name__}"
         seen = self.state.record_snapshot()["seq"]
         while not stop.is_set():
+            # リザルト画面に入ったらすぐ起きる（timeout は stop を見るためだけ）
+            if self.state.wait_result_seq(seen, 0.5) == seen:
+                continue
             snap = self.state.record_snapshot()
-            if snap["seq"] != seen:
-                seen = snap["seq"]
-                try:
-                    self._record_play(seen, snap["entered_ms"], stop)
-                except Exception as e:  # noqa: BLE001 - 記録の失敗でブリッジ本体を止めない
-                    log(f"プレイ記録の保存中にエラーが起きました: {e!r}")
-            stop.wait(0.2)
+            seen = snap["seq"]
+            try:
+                self._record_play(seen, snap["entered_ms"], stop)
+            except Exception as e:  # noqa: BLE001 - 記録の失敗でブリッジ本体を止めない
+                log(f"プレイ記録の保存中にエラーが起きました: {e!r}")
 
     def _record_play(self, seq: int, entered_ms: int, stop: threading.Event) -> None:
         started = time.time()
+        # スクリーンショットは OCR を待たずにすぐ撮り始める（保存するのは NEW RECORD と決まったときだけ）
+        shooter = ResultShooter(self.state, seq, self.window_title).start() if self.shot_dir is not None else None
         last_snap: Optional[Dict[str, Any]] = None
         last_img = None
         last_status = ""
@@ -884,11 +944,11 @@ class PlayRecorder:
                 break
             stop.wait(self.INTERVAL)
 
-        # カウントアップ演出が終わった画面を撮っておく（保存するのは NEW RECORD と決まったときだけ）
+        # 読み取りが済んだ（＝カウントアップ演出が終わった）か、リザルト画面を抜けたので撮るのをやめ、保存に使う画面を選ぶ
         shot, shot_error = None, ""
-        if self.shot_dir is not None:
-            shot, shot_error = self._grab_shot(seq, started + (0.0 if confirmed else self.SHOT_MIN_DELAY), stop)
-            snap = self.state.record_snapshot()  # 撮るまで待った間に届いた結果（is_pb など）も使う
+        if shooter is not None:
+            shot, shot_error = shooter.finish()
+            snap = self.state.record_snapshot()  # 撮っている間に届いた結果（is_pb など）も使う
             if snap["seq"] == seq and snap["in_result"]:
                 last_snap = snap
 
@@ -924,26 +984,6 @@ class PlayRecorder:
                 self._log_saved(row, path, saved_img)
         if self.shot_dir is not None and row["is_new_record"]:
             self._save_shot(shot, shot_error, row, entered_ms)
-
-    def _grab_shot(self, seq: int, not_before: float, stop: threading.Event
-                   ) -> Tuple[Optional[Tuple[int, int, bytes]], str]:
-        """not_before（time.time() の値）を過ぎてからリザルト画面を撮る。戻り値は (result_ocr.grab_game の画像, 撮れなかった理由)"""
-        stop.wait(max(0.0, not_before - time.time()))
-        deadline = time.time() + self.SHOT_RETRY
-        while not stop.is_set():
-            snap = self.state.record_snapshot()
-            if snap["seq"] != seq or not snap["in_result"]:
-                return None, "撮る前にリザルト画面を抜けました"
-            # display_scene は認識が途切れてもリザルトのままなので、暗転などを撮らないよう生の値でも確かめる
-            if snap["scene"].startswith("Result"):
-                try:
-                    return result_ocr.grab_game(self.window_title), ""
-                except Exception as e:  # noqa: BLE001
-                    return None, f"撮影に失敗しました: {e!r}"
-            if time.time() > deadline:
-                return None, "撮るときにリザルト画面を認識できませんでした"
-            stop.wait(0.2)
-        return None, "終了中"
 
     def _save_shot(self, shot: Optional[Tuple[int, int, bytes]], why: str, row: Dict[str, Any],
                    entered_ms: int) -> None:

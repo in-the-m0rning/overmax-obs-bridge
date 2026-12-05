@@ -252,6 +252,23 @@ def grab_game(title: str = DEFAULT_WINDOW_TITLE) -> Tuple[int, int, bytes]:
         user32.ReleaseDC(None, srcdc)
 
 
+def band_is_new_record_bgra(width: int, height: int, bgra: bytes, step: int = 2) -> bool:
+    """grab_game の画素に NEW RECORD の帯が写っているか（ResultReader._band_is_new_record と同じ判定を標準ライブラリだけで）。
+    暗転や切り替わりの途中の画面では帯の色が変わるので、リザルト画面がきちんと写っているかの目安にも使える。
+    速さのため step 画素おきに見る"""
+    sx, sy = width / REF_W, height / REF_H
+    left, top = int(NEW_RECORD_BAND[0] * sx), int(NEW_RECORD_BAND[1] * sy)
+    right, bottom = min(int(NEW_RECORD_BAND[2] * sx), width), min(int(NEW_RECORD_BAND[3] * sy), height)
+    stride, hits, total = width * 4, 0, 0
+    for y in range(top, bottom, step):
+        row = bgra[y * stride + left * 4:y * stride + right * 4]
+        for b, g, r in zip(row[0::4 * step], row[1::4 * step], row[2::4 * step]):
+            total += 1
+            if r > 200 and 80 < g < 210 and b < 90:
+                hits += 1
+    return total > 0 and hits / total >= NEW_RECORD_RATIO
+
+
 def encode_png(width: int, height: int, bgra: bytes) -> bytes:
     """grab_game の画素を PNG（RGB・フィルターなし）にする"""
     rgb = bytearray(width * height * 3)

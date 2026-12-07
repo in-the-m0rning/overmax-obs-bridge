@@ -28,7 +28,7 @@ HTML と JSON を配信することでその問題を回避します。
 
 使い方:
   python overmax_obs_bridge.py
-  python overmax_obs_bridge.py --overmax-dir "D:\\Games\\overmax"   # ポータブル版の場所
+  python overmax_obs_bridge.py --overmax-dir "D:\\Games\\overmax"   # ポータブル版の場所（Overmax が起動していなければ起動する）
   python overmax_obs_bridge.py --overmax-port 30110                  # ポートを直接指定
 """
 
@@ -39,6 +39,7 @@ import csv
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -57,6 +58,9 @@ except ImportError:
 PROTOCOL_ID = "overmax-ipc/1"
 DEFAULT_OVERMAX_PORT = 30110
 DEFAULT_BRIDGE_PORT = 30250
+OVERMAX_EXE_NAME = "overmax.exe"
+# ブリッジが Overmax を起動したあと、この秒数は「接続できません」の警告を出さずに待つ（Overmax は起動時に更新を確かめる）
+OVERMAX_START_WAIT = 30.0
 # Overmax 作者のジャケット DB 生成スクリプト (orphera/overmax-image-db) と同じ取得元
 DEFAULT_JACKET_URL = "https://v-archive.net/s3/images/jackets/{song_id}.jpg"
 # DJ CLASS の取得元（V-Archive Open API。https://github.com/djmax-in/openapi/wiki）
@@ -141,8 +145,8 @@ def make_output_safe() -> None:
 # Overmax エンドポイントの解決
 # ─────────────────────────────────────────────────────────────────────────────
 
-def endpoint_candidates(overmax_dir: Optional[str]) -> list:
-    """cache/ipc_endpoint.json の候補パス（ポータブル版・インストール版の両方）"""
+def overmax_dirs(overmax_dir: Optional[str]) -> list:
+    """Overmax のフォルダの候補（ポータブル版・インストール版の両方）。先にあるものほど優先"""
     dirs = []
     if overmax_dir:
         dirs.append(Path(overmax_dir))
@@ -154,7 +158,12 @@ def endpoint_candidates(overmax_dir: Optional[str]) -> list:
         dirs.append(Path(local_appdata) / "Overmax")
     dirs.append(SCRIPT_DIR)
     dirs.append(Path.cwd())
-    return [d / "cache" / "ipc_endpoint.json" for d in dirs]
+    return dirs
+
+
+def endpoint_candidates(overmax_dir: Optional[str]) -> list:
+    """cache/ipc_endpoint.json の候補パス"""
+    return [d / "cache" / "ipc_endpoint.json" for d in overmax_dirs(overmax_dir)]
 
 
 def load_dlc_names(args: argparse.Namespace) -> Dict[str, str]:
@@ -201,6 +210,87 @@ def resolve_endpoint(args: argparse.Namespace) -> Tuple[str, int, str]:
         _, host, port, src = found[0]
         return host, port, src
     return "127.0.0.1", DEFAULT_OVERMAX_PORT, "既定値"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Overmax の起動（ブリッジの起動時に Overmax が動いていなければ起動する）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def process_running(image_name: str) -> Optional[bool]:
+    """その名前の実行ファイル（overmax.exe）が動いているか。Windows の tasklist で調べ、調べられなければ None"""
+    # 名前だけで呼ぶとカレントフォルダなどの同名ファイルを先に探すので、System32 のものを直接指定する
+    tasklist = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "tasklist.exe"
+    try:
+        out = subprocess.run(
+            [str(tasklist), "/FI", f"IMAGENAME eq {image_name}", "/FO", "CSV", "/NH"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # 動いていれば "overmax.exe","1234",… の行、いなければ「情報: …」の 1 行だけ（Windows の言語の文字コード）
+    return f'"{image_name.lower()}"' in out.decode("ascii", errors="replace").lower()
+
+
+def find_overmax_exe(overmax_dir: Optional[str]) -> Optional[Path]:
+    """overmax.exe の場所。--overmax-dir、%LOCALAPPDATA%\\Overmax、ブリッジと同じフォルダなどの順に探す"""
+    for d in overmax_dirs(overmax_dir):
+        exe = d / OVERMAX_EXE_NAME
+        if exe.is_file():
+            return exe.resolve()
+    return None
+
+
+def launch_overmax(exe: Path) -> None:
+    """Overmax を起動する。ブリッジのコンソールから切り離すので、ブリッジを閉じても Overmax は終了しない。
+    exe 版（PyInstaller）の設定は Overmax に引き継がせない:
+    ・SetDllDirectoryW: ブートローダーが一時展開フォルダ（_MEIPASS）を DLL の検索先にしていて、子プロセスにも
+      引き継がれる。Overmax がそこの DLL（vcruntime140.dll など）を読み込むと、ブリッジを閉じたあと一時フォルダを消せない
+    ・_PYI_* の環境変数: Overmax から PyInstaller 製のプログラムが起動されたとき、それが自分を exe 版の子プロセスと取り違える
+    main() から他のスレッドを動かす前に呼ぶ（DLL の検索先はプロセス全体の設定なので、外している間に他の処理が DLL を読まないように）"""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("_PYI_")}
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetDllDirectoryW.argtypes = [ctypes.c_uint32, ctypes.c_wchar_p]
+    k32.GetDllDirectoryW.restype = ctypes.c_uint32
+    k32.SetDllDirectoryW.argtypes = [ctypes.c_wchar_p]
+    k32.SetDllDirectoryW.restype = ctypes.c_int
+    buf = ctypes.create_unicode_buffer(32768)
+    n = k32.GetDllDirectoryW(len(buf), buf)
+    saved = buf.value if 0 < n < len(buf) else ""
+    if saved:
+        k32.SetDllDirectoryW(None)
+    try:
+        subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env, creationflags=flags, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    finally:
+        if saved:
+            k32.SetDllDirectoryW(saved)
+
+
+def start_overmax_if_needed(args: argparse.Namespace) -> bool:
+    """Overmax が動いていなければ起動する。起動したら True"""
+    if args.no_overmax_launch or os.name != "nt":
+        return False
+    running = process_running(OVERMAX_EXE_NAME)
+    if running is None:
+        log("Overmax が起動しているか確認できなかったので、Overmax は起動しません")
+        return False
+    if running:
+        return False
+    exe = find_overmax_exe(args.overmax_dir)
+    if exe is None:
+        where = f"--overmax-dir（{args.overmax_dir}）" if args.overmax_dir else "自動探索したフォルダ"
+        log(f"Overmax が起動していません。{where}に {OVERMAX_EXE_NAME} が無いので、ブリッジからは起動しません")
+        log(f"  → --overmax-dir に {OVERMAX_EXE_NAME} のあるフォルダを指定すると、ブリッジの起動時に Overmax も起動します")
+        return False
+    try:
+        launch_overmax(exe)
+    except OSError as e:
+        log(f"Overmax を起動できません（{exe}）: {e}")
+        return False
+    log(f"Overmax を起動しました: {exe}  （接続できるまで待ちます）")
+    return True
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -544,6 +634,8 @@ class OvermaxClient:
         self._last_song_log: Optional[Tuple[Any, ...]] = None
         self._last_result_log: Optional[Tuple[Any, ...]] = None
         self.event_log: Optional[EventLog] = None
+        # ブリッジが Overmax を起動したとき、Overmax の準備ができるまで警告を出さない期限（time.time()）
+        self.launch_wait_until = 0.0
 
     def rpc(self, method: str, params: Optional[list] = None) -> Optional[Any]:
         self._rpc_id += 1
@@ -707,6 +799,7 @@ class OvermaxClient:
                     log(f"Overmax に接続しました: {self.base_url} （{src}）")
                     self._dlc_names = load_dlc_names(self.args) or self._dlc_names
                     warned = False
+                    self.launch_wait_until = 0.0
                     self.state.set_connection(True, self.base_url)
                     for env in self.iter_sse(resp):
                         self.handle_event(env)
@@ -714,7 +807,8 @@ class OvermaxClient:
                             break
                 raise ConnectionError("ストリームが終了しました")
             except Exception as e:  # noqa: BLE001 - 何があっても再接続する
-                if self.state.connected or not warned:
+                starting = not self.state.connected and time.time() < self.launch_wait_until
+                if not starting and (self.state.connected or not warned):
                     log(f"Overmax に接続できません（{self.base_url}）: {e}")
                     log("  → Overmax の 設定(⚙) > 詳細 > 配信・外部アプリ連携 がオンか確認してください。2秒後に再試行します…")
                     warned = True
@@ -1557,7 +1651,10 @@ def main() -> int:
     make_output_safe()
     ap = argparse.ArgumentParser(description="Overmax の楽曲情報を OBS に表示するためのブリッジ")
     ap.add_argument("--overmax-dir", help="overmax.exe のあるフォルダ（ポータブル版）。"
-                    "省略時は %%LOCALAPPDATA%%\\Overmax などを自動探索")
+                    "省略時は %%LOCALAPPDATA%%\\Overmax などを自動探索。"
+                    "Overmax が起動していなければ、ここの overmax.exe を起動する")
+    ap.add_argument("--no-overmax-launch", action="store_true",
+                    help="Overmax が起動していなくても、ブリッジから起動しない")
     ap.add_argument("--overmax-port", type=int, default=0,
                     help="Overmax の IPC ポートを直接指定（自動探索しない）")
     ap.add_argument("--port", type=int, default=DEFAULT_BRIDGE_PORT,
@@ -1615,6 +1712,10 @@ def main() -> int:
     httpd.daemon_threads = True
 
     client = OvermaxClient(args, state)
+    # 他のスレッドを動かす前に起動する（launch_overmax が DLL の検索先を一時的に変えるため）。
+    # ポートを開けなかった（ブリッジがもう動いている）ときは、ここまで来ないので起動しない
+    if start_overmax_if_needed(args):
+        client.launch_wait_until = time.time() + OVERMAX_START_WAIT
     if not args.no_event_log:
         client.event_log = EventLog(SCRIPT_DIR / "bridge_events.log")
     threading.Thread(target=client.run_forever, args=(stop,), daemon=True).start()

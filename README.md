@@ -22,7 +22,7 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 ## セットアップ
 
 1. Overmax の ⚙ →「詳細」→「配信・外部アプリ連携」で「リアルタイムデータ共有を有効化」をオンにする（ポートは既定の 30110 のままで OK）
-2. `start_bridge.bat`（exe 版は `overmax_obs_bridge.exe`）を実行する（「Overmax に接続しました」と出れば成功）
+2. `start_bridge.bat`（exe 版は `overmax_obs_bridge.exe`）を実行する（「Overmax に接続しました」と出れば成功）。`--overmax-dir` を指定しておくと、Overmax が起動していないときはブリッジが起動します（→「[Overmax を一緒に起動する](#overmax-を一緒に起動する)」）
 3. OBS でソースを追加する
 
 | 表示したいもの | OBS のソース | 設定 |
@@ -46,6 +46,22 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
+
+## Overmax を一緒に起動する
+
+ブリッジを起動したときに Overmax が起動していなければ、ブリッジが Overmax（`overmax.exe`）を起動します。
+
+- `overmax.exe` の場所は自動では分からないので、`--overmax-dir` に `overmax.exe` のあるフォルダを指定します。exe 版はショートカットのリンク先の後ろに、`start_bridge.bat` はコマンドの後ろに付けます
+
+  ```text
+  overmax_obs_bridge.exe --overmax-dir "D:\Games\overmax"
+  ```
+
+  `--overmax-dir` を指定しないときは、`%LOCALAPPDATA%\Overmax` とブリッジと同じフォルダに `overmax.exe` があれば、それを起動します
+- Overmax がすでに起動していれば何もしません（二重に起動しません）。ブリッジを閉じても、起動した Overmax は終了しません
+- Overmax を起動したあと、接続できるまで 30 秒は「Overmax に接続できません」を出さずに待ちます（Overmax は起動時に更新を確かめるため、すぐには接続できません）
+- 起動させたくないときは `--no-overmax-launch` を付けます
+- `overmax.exe` が見つからないときは、ブリッジの画面に案内を出して、Overmax を起動せずに続けます
 
 ## 配信レイアウト用パネル（`panel.html`）
 
@@ -305,7 +321,8 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 
 | オプション | 内容 |
 | --- | --- |
-| `--overmax-dir DIR` | Overmax のデータフォルダ（ポータブル版は overmax.exe のある場所）。省略時は `%LOCALAPPDATA%\Overmax` などを自動探索 |
+| `--overmax-dir DIR` | overmax.exe のあるフォルダ。省略時は `%LOCALAPPDATA%\Overmax` などを自動探索。Overmax が起動していなければ、ここの overmax.exe を起動する（→「[Overmax を一緒に起動する](#overmax-を一緒に起動する)」） |
+| `--no-overmax-launch` | Overmax が起動していなくても、ブリッジから起動しない |
 | `--overmax-port N` | Overmax の IPC ポートを直接指定 |
 | `--port N` | ブリッジの待ち受けポート（既定 30250） |
 | `--text-dir DIR` | テキスト・画像の出力先（既定 `obs_text`） |
@@ -373,6 +390,8 @@ Overmax v0.4.2 と同じ IPC サーバーコードをソースからビルドし
 リングの周りの数字（MAX 100%・MAX 1~90%・BREAK・BEST COMBO）は判定数の割合で位置が変わるため、見出しの文字を探してその上の数字を読みます。この読み方は、4B・NORMAL・1920×1080 のスクリーンショット 1 枚と、その画像の見出しを別の位置に動かした画像で確認しています（8B の 2 枚はこの読み方に変える前の確認で、変えたあとは未確認）。5B / 6B や他の解像度、NEW RECORD が出ないリザルト画面は未確認です。exe 版（OCR 入り）は、スクリーンショットの `--ocr-test` の結果が Python 版と一致することと、起動時に OCR が有効になることを確認しています。
 
 NEW RECORD のスクリーンショットは、Overmax の代わりにブリッジの状態を直接動かすテストで、NEW RECORD のときだけ保存されること、撮る前にリザルト画面を抜けたときや画面認識が途切れたときの動作、OCR あり・なしの両方を確認しています。撮った画像は、OCR が使う mss で撮った画像と同じになることを確認しました。撮影の待ち時間は、実際のゲームで動作を確かめて調整しています。
+
+Overmax の自動起動は、Overmax の代わりのテスト用プログラム（`overmax.exe` という名前にしたもの）で、Python 版・exe 版の両方について、起動していないときだけ起動すること、ブリッジを止めても Overmax が残ること、exe 版の一時フォルダが DLL の検索先として Overmax に引き継がれないこと、起動後 30 秒は接続の警告を出さないことを確認しています。実際の Overmax の起動は未確認です。
 
 DJ CLASS は、V-Archive Open API の Wiki にある応答の形を再現したテスト用のサーバーで、ボタン数の切り替え・リザルト後の取り直し・CLASS UP の表示・NO DATA・取得失敗時に前回の値を残すこと・旧パスへの切り替え・ニックネームが見つからないときの表示を確認しています。実際の V-Archive からの取得と、トークンでの取得（`Authorization` ヘッダーの形式が Wiki に書かれていない）は未確認です。
 

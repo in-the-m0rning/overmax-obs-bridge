@@ -5,14 +5,15 @@
 <title>Overmax 楽曲情報パネル（DJMAX Twitch配信レイアウト・縦画面用）</title>
 <!--
   「DJMAX Twitch配信レイアウト」の縦画面（Twitch デュアルフォーマット、キャンバス 1080 × 1920）の
-  楽曲情報パネル（1040 × 260、位置 X20・Y20）を置き換えるブラウザソースです。
-  OBS: ブラウザソース URL http://127.0.0.1:30250/panel-vertical ／ 幅 1040 ・高さ 280 ／ 位置 X20・Y0
+  楽曲情報パネル（720 × 300、位置 X20・Y20。右隣は DJ CLASS パネル）を置き換えるブラウザソースです。
+  OBS: ブラウザソース URL http://127.0.0.1:30250/panel-vertical ／ 幅 720 ・高さ 320 ／ 位置 X20・Y0
        縦・見出しレイヤーより上に置く
 
   縦画面の見出しタグは枠の上辺にまたがっている（Y6）ので、ソースは枠より 20px 上から始まります。
     ・上から 17px … キャンバスの地の色（#161618）。見出しレイヤーの「NOW PLAYING」を隠す
     ・次の 3px    … 枠の上辺の線（#F4F4F0）
-    ・残りの 260px … パネル本体（不透明。背景画像の [楽曲タイトル] などの仮テキストを隠す）
+    ・残りの 300px … パネル本体（不透明。背景画像の [楽曲タイトル] などの仮テキストを隠す）
+  パネルの中は、上の段にジャケット（168 × 168）と曲情報（ボタン数・難易度・レベルまで）、下の段の右端に BEST 欄。
   見出しタグ（CHOOSING / NOW PLAYING / RESULT / NEW RECORD!）は、見出しレイヤーのタグと同じ位置・大きさで描きます。
   枠の左右と下の線、色付きの影は背景画像側のものがそのまま見えます。
 
@@ -46,18 +47,20 @@
     --grot: "Space Grotesk", "Noto Sans JP", "Noto Sans CJK JP", "Segoe UI", sans-serif;
     --black: "Archivo Black", "Arial Black", "Segoe UI Black", sans-serif;
   }
-  html, body { margin: 0; padding: 0; width: 1040px; height: 280px; overflow: hidden; background: transparent; }
+  html, body { margin: 0; padding: 0; width: 720px; height: 320px; overflow: hidden; background: transparent; }
   body { position: relative; font-family: var(--grot); color: var(--text); }
 
   /* 枠の上の余白（キャンバスの地）と、枠の上辺の線。見出しレイヤーの静的なタグを覆い隠す */
-  #above { position: absolute; left: 0; top: 0; width: 1040px; height: 17px; background: var(--canvas); }
-  #edge { position: absolute; left: 0; top: 17px; width: 1040px; height: 3px; background: var(--line); }
+  #above { position: absolute; left: 0; top: 0; width: 720px; height: 17px; background: var(--canvas); }
+  #edge { position: absolute; left: 0; top: 17px; width: 720px; height: 3px; background: var(--line); }
 
   #panel {
-    position: absolute; left: 0; top: 20px; width: 1040px; height: 260px; box-sizing: border-box;
+    position: absolute; left: 0; top: 20px; width: 720px; height: 300px; box-sizing: border-box;
     padding: 36px 24px 24px 24px; background: var(--panel);
-    display: flex; flex-direction: row; align-items: flex-start; gap: 24px;
+    display: flex; flex-direction: column; justify-content: space-between;
   }
+  /* 上の段: ジャケットと曲情報 */
+  #upper { display: flex; flex-direction: row; align-items: flex-start; gap: 24px; }
 
   /* 枠の上辺にまたがる傾いたタグ（縦・見出しレイヤーの NOW PLAYING と同じ位置・大きさ） */
   #tag {
@@ -69,61 +72,62 @@
   #tag.pb { background: var(--hot); animation: wobble 1.4s ease-in-out infinite; }
   @keyframes wobble { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(-4deg) translateY(-1px); } }
 
-  /* ジャケット 200 × 200 */
+  /* ジャケット 168 × 168 */
   #jacket-box {
-    position: relative; width: 200px; height: 200px; flex: 0 0 200px; box-sizing: border-box;
+    position: relative; width: 168px; height: 168px; flex: 0 0 168px; box-sizing: border-box;
     border: 3px solid var(--line); background: var(--well); overflow: hidden;
   }
   #jacket { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .35s ease; }
   #jacket.ok { opacity: 1; }
 
   /* 曲情報（パネル右端まで使う） */
-  #info { flex: 1 1 auto; min-width: 0; height: 200px; display: flex; flex-direction: column; justify-content: space-between; }
+  #info { flex: 1 1 auto; min-width: 0; height: 168px; display: flex; flex-direction: column; justify-content: space-between; }
   #info.swap { animation: swap .4s cubic-bezier(.2, 1.6, .4, 1); }
   @keyframes swap { from { opacity: 0; transform: translate(-10px, 5px); } to { opacity: 1; transform: none; } }
-  .top { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+  .top { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
   #pack {
-    max-width: 100%; box-sizing: border-box; padding: 2px 10px; border: 2px solid var(--line);
-    font-family: var(--jp); font-size: 18px; font-weight: 700; line-height: 1.4;
+    max-width: 100%; box-sizing: border-box; padding: 1px 10px; border: 2px solid var(--line);
+    font-family: var(--jp); font-size: 16px; font-weight: 700; line-height: 1.4;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #pack:empty { visibility: hidden; }
-  #title { width: 100%; font-family: var(--jp); font-size: 44px; font-weight: 900; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #artist { width: 100%; min-height: 36px; font-family: var(--jp); font-size: 26px; font-weight: 500; line-height: 1.4; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title { width: 100%; font-family: var(--jp); font-size: 40px; font-weight: 900; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist { width: 100%; min-height: 30px; font-family: var(--jp); font-size: 22px; font-weight: 500; line-height: 1.35; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* 下の段: ボタン数・難易度・レベル（非公式難易度）・自己ベスト */
-  .chart { display: flex; flex-direction: row; align-items: center; gap: 16px; min-height: 48px; }
+  /* 曲情報の下: ボタン数・難易度・レベル（非公式難易度） */
+  .chart { display: flex; flex-direction: row; align-items: center; gap: 14px; min-height: 44px; }
   #mode {
-    display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 14px;
+    display: inline-flex; align-items: center; height: 40px; box-sizing: border-box; padding: 0 12px;
     background: var(--accent); color: var(--ink); border: 3px solid var(--ink); box-shadow: 4px 4px 0 0 var(--line);
-    font-family: var(--black); font-size: 24px; letter-spacing: .02em; white-space: nowrap;
+    font-family: var(--black); font-size: 22px; letter-spacing: .02em; white-space: nowrap;
   }
   #diff {
-    display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 14px;
-    border: 3px solid var(--line); font-size: 22px; font-weight: 700; letter-spacing: .04em; white-space: nowrap;
+    display: inline-flex; align-items: center; height: 40px; box-sizing: border-box; padding: 0 12px;
+    border: 3px solid var(--line); font-size: 20px; font-weight: 700; letter-spacing: .04em; white-space: nowrap;
   }
   #level { display: inline-flex; align-items: baseline; white-space: nowrap; }
-  #lv { font-family: var(--black); font-size: 38px; line-height: 1; letter-spacing: .01em; }
+  #lv { font-family: var(--black); font-size: 34px; line-height: 1; letter-spacing: .01em; }
   /* 公式レベルの右に V-Archive 非公式難易度を括弧つきで */
-  #floor { margin-left: 8px; font-size: 26px; font-weight: 700; color: var(--sub); }
+  #floor { margin-left: 8px; font-size: 24px; font-weight: 700; color: var(--sub); }
   #floor:empty { display: none; }
 
-  /* 自己ベスト: 下の段の右端。見出し（白地）と値を横に並べる。
+  /* 自己ベスト: 下の段の右端。幅は中身（見出しと数値）に合わせる。
      縁取りと影はボタン数・難易度のバッジと同じ（黒の縁取り・背後に白いカード） */
+  #lower { height: 52px; padding-right: 5px; display: flex; flex-direction: row; justify-content: flex-end; }
   #best {
-    margin-left: auto; flex: 0 0 auto; height: 44px; box-sizing: border-box;
+    flex: 0 0 auto; height: 52px; box-sizing: border-box;
     display: flex; flex-direction: row; align-items: stretch;
     border: 3px solid var(--ink); background: var(--well); box-shadow: 4px 4px 0 0 var(--line); white-space: nowrap;
   }
   #best .h {
     display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 0 10px;
     background: var(--line); color: var(--ink);
-    font-size: 16px; font-weight: 700; line-height: 1; letter-spacing: .08em;
+    font-size: 18px; font-weight: 700; line-height: 1; letter-spacing: .08em;
   }
   /* MAX COMBO の王冠（見出しの左）。色は見出しの文字色（currentColor）と同じ */
   #best-crown { width: 24px; height: 20px; flex: 0 0 auto; fill: currentColor; }
   #best:not(.crown) #best-crown { display: none; }
-  #best .v { display: flex; align-items: center; padding: 0 12px; font-size: 34px; font-weight: 700; line-height: 1; }
+  #best .v { display: flex; align-items: center; padding: 0 14px; font-size: 34px; font-weight: 700; line-height: 1; }
   body.no-best #best { display: none; }
 
   /* 色分け: colors.css が data-* 属性から --c を決める。属性が無いとき（colors=0）は上の見た目のまま。
@@ -140,13 +144,11 @@
   .chart.tight { gap: 10px; }
   .chart.tight #mode, .chart.tight #diff { padding: 0 10px; }
   .chart.tight #diff { letter-spacing: .01em; }
-  .chart.tight #lv { font-size: 33px; }
-  .chart.tight #floor { margin-left: 5px; font-size: 22px; }
-  .chart.tight #best .h { padding: 0 7px; }
-  .chart.tight #best .v { padding: 0 9px; font-size: 30px; }
+  .chart.tight #lv { font-size: 29px; }
+  .chart.tight #floor { margin-left: 5px; font-size: 20px; }
 
   /* 曲が未検出のとき */
-  body.idle .chart > * { visibility: hidden; }
+  body.idle .chart > *, body.idle #best { visibility: hidden; }
   #title.idle { font-weight: 700; color: var(--sub); }
 
   #status { position: absolute; right: 8px; bottom: 4px; font-size: 14px; color: var(--sub); display: none; }
@@ -156,19 +158,23 @@
   <div id="above"></div>
   <div id="edge"></div>
   <div id="panel">
-    <div id="jacket-box"><img id="jacket" alt=""></div>
-    <div id="info">
-      <div class="top">
-        <span id="pack"></span>
-        <div id="title" class="idle">選曲中…</div>
-        <div id="artist"></div>
+    <div id="upper">
+      <div id="jacket-box"><img id="jacket" alt=""></div>
+      <div id="info">
+        <div class="top">
+          <span id="pack"></span>
+          <div id="title" class="idle">選曲中…</div>
+          <div id="artist"></div>
+        </div>
+        <div class="chart">
+          <span id="mode"></span>
+          <span id="diff"></span>
+          <span id="level"><span id="lv"></span><span id="floor"></span></span>
+        </div>
       </div>
-      <div class="chart">
-        <span id="mode"></span>
-        <span id="diff"></span>
-        <span id="level"><span id="lv"></span><span id="floor"></span></span>
-        <span id="best"><span class="h"><svg id="best-crown" viewBox="0 0 24 20" aria-hidden="true"><circle cx="2.2" cy="5" r="2"/><circle cx="12" cy="2.2" r="2"/><circle cx="21.8" cy="5" r="2"/><path d="M2.6 6.4 7.4 10.6 12 4 16.6 10.6 21.4 6.4 19.6 15.2H4.4Z"/><rect x="4.4" y="16.6" width="15.2" height="3"/></svg><span id="best-label">BEST</span></span><span class="v" id="best-value"></span></span>
-      </div>
+    </div>
+    <div id="lower">
+      <span id="best"><span class="h"><svg id="best-crown" viewBox="0 0 24 20" aria-hidden="true"><circle cx="2.2" cy="5" r="2"/><circle cx="12" cy="2.2" r="2"/><circle cx="21.8" cy="5" r="2"/><path d="M2.6 6.4 7.4 10.6 12 4 16.6 10.6 21.4 6.4 19.6 15.2H4.4Z"/><rect x="4.4" y="16.6" width="15.2" height="3"/></svg><span id="best-label">BEST</span></span><span class="v" id="best-value"></span></span>
     </div>
     <div id="status"></div>
   </div>
@@ -196,7 +202,7 @@
     poll: Math.max(150, Number(q.get("poll")) || 400),
   };
 
-  const TITLE_MAX = 44, TITLE_MIN = 26;  // 曲名の文字の大きさ（長い曲名はここまで縮める）
+  const TITLE_MAX = 40, TITLE_MIN = 24;  // 曲名の文字の大きさ（長い曲名はここまで縮める）
   const DIFF_NAMES = { NM: "NORMAL", HD: "HARD", MX: "MAXIMUM", SC: "SC" };
   const $ = id => document.getElementById(id);
   const title = $("title"), jacketImg = $("jacket");

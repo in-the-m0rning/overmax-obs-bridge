@@ -21,7 +21,8 @@ HTML と JSON を配信することでその問題を回避します。
   4. プレイ記録:        play_records.csv                  (リザルト画面に入るたびに 1 プレイ 1 行で追記)
   5. スクリーンショット: screenshots/*.png                (NEW RECORD のときのリザルト画面)
   6. DJ CLASS:          http://127.0.0.1:30250/djclass    (今のボタン数の DJ CLASS。V-Archive Open API から取得。
-                                                           varchive.json にニックネームを書いたときだけ)
+                                                           varchive.json にニックネームを書いたときだけ。
+                                                           縦画面用は /djclass-vertical)
 
 必要なもの: Python 3.8 以降（追加パッケージ不要）
 プレイ記録にスコア・判定数・DJ POWER を入れる場合のみ requirements-ocr.txt のパッケージが必要（result_ocr.py）
@@ -1592,6 +1593,8 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
                 self._send_file(resource_file("panel_vertical.html"))
             elif path in ("/djclass", "/djclass.html"):  # 今のボタン数の DJ CLASS
                 self._send_file(resource_file("djclass.html"))
+            elif path in ("/djclass-vertical", "/djclass_vertical.html"):  # 縦画面用の DJ CLASS
+                self._send_file(resource_file("djclass_vertical.html"))
             elif path == "/colors.css":  # ボタン数・難易度・DLC の色分け（すべての HTML で共通）
                 self._send_file(resource_file("colors.css"), "text/css; charset=utf-8")
             elif path == "/state.json":
@@ -1772,9 +1775,10 @@ def main() -> int:
     log("Overmax → OBS ブリッジを起動しました")
     log(f"  ブラウザソースの URL : http://127.0.0.1:{args.port}/")
     log(f"  配信レイアウト用     : http://127.0.0.1:{args.port}/panel  （692×216、X24 / Y840）")
-    log(f"  縦画面レイアウト用   : http://127.0.0.1:{args.port}/panel-vertical  （1040×280、X20 / Y0）")
+    log(f"  縦画面レイアウト用   : http://127.0.0.1:{args.port}/panel-vertical  （720×320、X20 / Y0）")
     log(f"  ジャケットだけ表示   : http://127.0.0.1:{args.port}/?view=jacket")
     log(f"  DJ CLASS             : http://127.0.0.1:{args.port}/djclass  （{djclass_note}）")
+    log(f"  DJ CLASS（縦画面）   : http://127.0.0.1:{args.port}/djclass-vertical  （300×320、X760 / Y0）")
     log(f"  状態確認用 JSON      : http://127.0.0.1:{args.port}/state.json")
     if out_dir is not None:
         log(f"  テキスト・画像出力先 : {out_dir.resolve()}")

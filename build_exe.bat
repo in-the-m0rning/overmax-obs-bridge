@@ -48,6 +48,7 @@ build\venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --con
   --add-data "%~dp0panel.html;." ^
   --add-data "%~dp0panel_vertical.html;." ^
   --add-data "%~dp0djclass.html;." ^
+  --add-data "%~dp0djclass_vertical.html;." ^
   --add-data "%~dp0colors.css;." ^
   %OCR_OPTS% ^
   "%~dp0overmax_obs_bridge.py" || goto :error

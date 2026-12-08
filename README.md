@@ -29,9 +29,10 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | --- | --- | --- |
 | 楽曲カード | ブラウザ | URL `http://127.0.0.1:30250/`、幅 680・高さ 160 |
 | 配信レイアウトのパネル | ブラウザ | URL `http://127.0.0.1:30250/panel`、幅 692・高さ 216、位置 X24・Y840 |
-| 縦画面レイアウトのパネル | ブラウザ | URL `http://127.0.0.1:30250/panel-vertical`、幅 1040・高さ 280、位置 X20・Y0（縦キャンバス 1080×1920） |
+| 縦画面レイアウトのパネル | ブラウザ | URL `http://127.0.0.1:30250/panel-vertical`、幅 720・高さ 320、位置 X20・Y0（縦キャンバス 1080×1920） |
 | ジャケットだけ | ブラウザ | URL `http://127.0.0.1:30250/?view=jacket`、幅・高さを同じ値に |
 | 配信レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass`、幅 440・高さ 216、位置 X1456・Y840（[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
+| 縦画面レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass-vertical`、幅 300・高さ 320、位置 X760・Y0（縦キャンバス 1080×1920。[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
 | 文字だけ | テキスト (GDI+) | 「ファイルからの読み取り」で `obs_text\now_playing.txt` など |
 | ジャケット画像 | 画像 | `obs_text\jacket.jpg`（曲が変わると自動で再読み込み） |
 
@@ -42,7 +43,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 1. Python 3.8〜3.12 が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller と OCR のパッケージ（約 300 MB）を `build\venv` にダウンロードするのでネット接続が必要）。Python 3.13 以降しか無い PC でもビルドはできますが、OCR の入っていない exe になります（最後に `OCR: NOT included` と表示されます）
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
-- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `colors.css` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
+- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
 - `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
@@ -94,14 +95,22 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ## 縦画面レイアウト用パネル（`panel_vertical.html`）
 
-「DJMAX Twitch配信レイアウト」の縦画面（Twitch のデュアルフォーマット配信用、キャンバス 1080×1920）にある楽曲情報パネル（1040 × 260、位置 X20・Y20）を置き換えます。表示する内容・見出しタグの切り替え・色分け・URL パラメータは、[配信レイアウト用パネル](#配信レイアウト用パネルpanelhtml)と同じです。文字やバッジは縦画面のデザインに合わせて 1.5 倍ほど大きくしています。
+「DJMAX Twitch配信レイアウト」の縦画面（Twitch のデュアルフォーマット配信用、キャンバス 1080×1920）にある楽曲情報パネル（720 × 300、位置 X20・Y20。右隣は [DJ CLASS パネル](#縦画面レイアウト用の-dj-class-パネルdjclass_verticalhtml)）を置き換えます。表示する内容・見出しタグの切り替え・色分け・URL パラメータは、[配信レイアウト用パネル](#配信レイアウト用パネルpanelhtml)と同じです。文字やバッジは縦画面のデザインに合わせて大きくしています。
 
-- OBS（縦キャンバス）: ブラウザソース URL `http://127.0.0.1:30250/panel-vertical`、幅 1040・高さ 280、位置 X20・Y0
+- OBS（縦キャンバス）: ブラウザソース URL `http://127.0.0.1:30250/panel-vertical`、幅 720・高さ 320、位置 X20・Y0
 - **縦・見出しレイヤーより上に置いてください。** 縦画面の見出しタグは枠の上辺にまたがっているので、ソースは枠より 20px 上（Y0）から始まり、見出しレイヤーの「NOW PLAYING」を覆って、CHOOSING / NOW PLAYING / RESULT / NEW RECORD! のタグを同じ位置に出します
-  - ソースの上 17px はキャンバスの地の色（`#161618`）、次の 3px は枠の上辺の線、残りの 260px がパネル本体です。背景レイヤーと同じ色なので、重ねても見た目は変わりません
+  - ソースの上 17px はキャンバスの地の色（`#161618`）、次の 3px は枠の上辺の線、残りの 300px がパネル本体です。背景レイヤーと同じ色なので、重ねても見た目は変わりません
 - パネル本体は不透明で、背景画像の `[楽曲タイトル]` などの仮テキストを覆い隠します。枠の左右・下の線と色付きの影は背景画像側のものが見えます
-- 背景画像の BEST / DJ POWER 欄は横画面と同じく使わず、その場所を曲名の表示に回しています。自己ベスト（リザルト画面では RATE）は下の段の右端です
-- 長い曲名は 44px から 26px まで自動で縮小します
+- 上の段にジャケット（168 × 168）と曲名・作曲者・ボタン数・難易度・レベル、下の段の右端に自己ベスト（リザルト画面では RATE）を出します。BEST 欄の幅は数値が収まる幅です。背景画像の下の段にある BEST / DJ POWER の 2 つの欄は、パネルの地の色で覆います（曲ごとの DJ POWER は出しません）
+- 長い曲名は 40px から 24px まで自動で縮小します
+
+## 縦画面レイアウト用の DJ CLASS パネル（`djclass_vertical.html`）
+
+縦画面の上の段、楽曲情報パネルの右隣にある DJ CLASS パネル（300 × 300、位置 X760・Y20）を置き換えます。表示する内容・CLASS UP! / +DJ POWER の演出・エンブレム・色分け・URL パラメータは [DJ CLASS](#dj-classdjclasshtml)（`djclass.html`）と同じで、[設定](#設定)も共通です。
+
+- OBS（縦キャンバス）: ブラウザソース URL `http://127.0.0.1:30250/djclass-vertical`、幅 300・高さ 320、位置 X760・Y0
+- **縦・見出しレイヤーより上に置いてください。** 楽曲情報パネルと同じく、ソースは枠より 20px 上（Y0）から始まり、見出しレイヤーの「DJ CLASS」を覆って、同じ位置に DJ CLASS / CLASS UP! のタグを出します
+- 上からボタン数のバッジ、DJ CLASS、DJ POWER の順です。DJ CLASS は 2 行まで折り返し、入りきらないときは 34px から 18px まで縮小します。エンブレムを置いたときは、DJ CLASS の左に 88 × 77 で出します
 
 ## DJ CLASS（`djclass.html`）
 
@@ -350,7 +359,9 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | --- | --- |
 | `/` | オーバーレイ HTML |
 | `/panel` | 配信レイアウト用パネル |
+| `/panel-vertical` | 縦画面レイアウト用パネル |
 | `/djclass` | 今のボタン数の DJ CLASS |
+| `/djclass-vertical` | 今のボタン数の DJ CLASS（縦画面レイアウト用） |
 | `/colors.css` | 色分けの設定（両方の HTML が読み込む） |
 | `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト・DJ CLASS） |
 | `/jacket/{song_id}.jpg` | 曲ごとのジャケット |

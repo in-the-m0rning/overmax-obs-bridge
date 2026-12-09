@@ -49,6 +49,7 @@
     --jp: "Noto Sans JP", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", sans-serif;
     --grot: "Space Grotesk", "Noto Sans JP", "Noto Sans CJK JP", "Segoe UI", sans-serif;
     --black: "Archivo Black", "Arial Black", "Segoe UI Black", sans-serif;
+    --head: "Bauhaus 93", "Archivo Black", "Arial Black", sans-serif;  /* 左上の見出しタグ（Bauhaus 93 は Windows にインストールされているもの。無ければ Archivo Black） */
   }
   html, body { margin: 0; padding: 0; width: 300px; height: 320px; overflow: hidden; background: transparent; }
   body { position: relative; font-family: var(--grot); color: var(--text); }
@@ -67,7 +68,7 @@
     position: absolute; top: 6px; left: 16px; z-index: 2; padding: 3px 12px;
     background: var(--accent); color: var(--ink); border: 3px solid var(--ink);
     box-shadow: 4px 4px 0 0 var(--line); transform: rotate(-2deg);
-    font-family: var(--black); font-size: 20px; line-height: 1.2; letter-spacing: .04em; white-space: nowrap;
+    font-family: var(--head); font-size: 20px; line-height: 1.2; letter-spacing: .04em; white-space: nowrap;
   }
   #tag.up { background: var(--hot); animation: wobble 1.4s ease-in-out infinite; }
   @keyframes wobble { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(-4deg) translateY(-1px); } }

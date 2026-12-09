@@ -44,6 +44,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -77,6 +78,10 @@ DJCLASS_TIERS = (
     ("high-class", "HIGH CLASS"), ("pro-dj", "PRO DJ"), ("middleman", "MIDDLEMAN"), ("street-dj", "STREET DJ"),
     ("rookie", "ROOKIE"), ("amateur", "AMATEUR"), ("trainee", "TRAINEE"), ("beginner", "BEGINNER"),
 )
+# 曲名・作曲者の表記の置き換え（Overmax が返す V-Archive の韓国語表記 → ゲームの日本語環境の表記）。
+# SCRIPT_DIR（exe の横）にあればそれを、無ければ同梱したものを使う。保存すると次に曲を認識したときから反映する
+SONG_TITLES_NAME = "song_titles.json"
+HANGUL_RE = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 EMBLEM_DIR_NAME = "djclass_emblems"      # エンブレム画像を置くフォルダ（SCRIPT_DIR の下。ゲームの画像なので同梱しない）
 
 
@@ -165,6 +170,77 @@ def overmax_dirs(overmax_dir: Optional[str]) -> list:
 def endpoint_candidates(overmax_dir: Optional[str]) -> list:
     """cache/ipc_endpoint.json の候補パス"""
     return [d / "cache" / "ipc_endpoint.json" for d in overmax_dirs(overmax_dir)]
+
+
+class SongTitles:
+    """song_titles.json の対応表で、曲名（と作曲者）をゲームの日本語環境の表記に置き換える。
+
+    Overmax の曲データは V-Archive の songs.json そのもので、曲名は韓国語の表記しか持っていない
+    （Overmax の言語設定は UI の言語だけ）。そのため、ハングルの曲名はこの対応表で置き換える。
+    キーは V-Archive の曲名（韓国語の表記そのまま）か song_id（数字の文字列）。値は文字列（曲名だけ）か
+    {"title": ..., "composer": ...}。"_" で始まるキーは説明用で無視する。
+    ファイルの更新日時を見て読み直すので、ブリッジの再起動は不要"""
+
+    CHECK_INTERVAL = 2.0  # 更新日時を見に行く間隔（秒）
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._map: Dict[str, Dict[str, str]] = {}
+        self._loaded: Optional[Tuple[str, float]] = None  # (パス, 更新日時)
+        self._checked = 0.0
+        self._warned: set = set()  # 対応が無いことを知らせた曲（song_id）
+
+    @staticmethod
+    def _key(text: str) -> str:
+        """表記ゆれ（NFC/NFD、空白の数）で一致しないことがないよう、比べる前にそろえる"""
+        return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text)).strip()
+
+    def _reload_if_changed(self) -> None:
+        now = time.time()
+        if now - self._checked < self.CHECK_INTERVAL:
+            return
+        self._checked = now
+        path = resource_file(SONG_TITLES_NAME)
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            if self._loaded:
+                log(f"{SONG_TITLES_NAME} が無くなったので、曲名の置き換えをやめます")
+            self._map, self._loaded = {}, None
+            return
+        if self._loaded == (str(path), mtime):
+            return
+        self._loaded = (str(path), mtime)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            if not isinstance(data, dict):
+                raise ValueError("中身が { } で囲まれた形になっていません")
+        except (OSError, ValueError) as e:
+            log(f"{SONG_TITLES_NAME} を読み込めません（前回の内容を使います）: {e}")
+            return
+        new: Dict[str, Dict[str, str]] = {}
+        for k, v in data.items():
+            if not isinstance(k, str) or k.startswith("_"):
+                continue
+            if isinstance(v, str):
+                v = {"title": v}
+            if not isinstance(v, dict):
+                continue
+            entry = {f: v[f] for f in ("title", "composer") if isinstance(v.get(f), str) and v[f].strip()}
+            if entry:
+                new[self._key(k)] = entry
+        self._map = new
+        self._warned.clear()
+        log(f"曲名の置き換え: {len(new)} 曲（{path}）")
+
+    def apply(self, song_id: int, title: str, composer: Optional[str]) -> Tuple[str, Optional[str]]:
+        with self._lock:
+            self._reload_if_changed()
+            entry = self._map.get(str(song_id)) or self._map.get(self._key(title)) or {}
+            if not entry and HANGUL_RE.search(title) and song_id not in self._warned:
+                self._warned.add(song_id)
+                log(f"曲名の置き換えなし: {title}（song_id {song_id}）。{SONG_TITLES_NAME} に追加すると表記を変えられます")
+        return entry.get("title", title), entry.get("composer", composer)
 
 
 def load_dlc_names(args: argparse.Namespace) -> Dict[str, str]:
@@ -632,6 +708,7 @@ class OvermaxClient:
         self._rpc_id = 0
         self._song_cache: Dict[int, Dict[str, Any]] = {}
         self._dlc_names: Dict[str, str] = {}
+        self.titles = SongTitles()
         self._last_song_log: Optional[Tuple[Any, ...]] = None
         self._last_result_log: Optional[Tuple[Any, ...]] = None
         self.event_log: Optional[EventLog] = None
@@ -682,10 +759,13 @@ class OvermaxClient:
                 break
         rate = ctx.get("rate")
         dlc = str(info.get("dlc") or "") or None
+        original = ctx.get("title") or info.get("title") or f"Song #{song_id}"
+        title, composer = self.titles.apply(song_id, original, info.get("composer"))
         return {
             "song_id": song_id,
-            "title": ctx.get("title") or info.get("title") or f"Song #{song_id}",
-            "composer": info.get("composer"),
+            "title": title,
+            "title_original": original,  # V-Archive の表記（置き換える前）
+            "composer": composer,
             "dlc": dlc,
             "dlc_name": (DLC_FULL_NAMES.get(dlc) or self._dlc_names.get(dlc) or dlc) if dlc else None,
             "mode": mode,

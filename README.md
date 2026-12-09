@@ -43,7 +43,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 1. Python 3.8〜3.12 が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller と OCR のパッケージ（約 300 MB）を `build\venv` にダウンロードするのでネット接続が必要）。Python 3.13 以降しか無い PC でもビルドはできますが、OCR の入っていない exe になります（最後に `OCR: NOT included` と表示されます）
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
-- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
+- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` / `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
 - `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
@@ -208,6 +208,24 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `debug=1` | 未接続・未検出のときに状態メッセージを表示 |
 
 サイズや文字の色は `overlay.html` 先頭の `:root` の変数で、ボタン数・難易度・収録DLC の色は `colors.css` で変更できます。
+
+## 曲名の表記（`song_titles.json`）
+
+Overmax の曲名は V-Archive のデータそのままなので、韓国語の曲名はハングルで届きます（Overmax の言語設定で変わるのは Overmax の画面だけです）。`song_titles.json` に書いた曲は、ゲームの日本語環境と同じ表記に置き換えて表示します（パネル・オーバーレイ・`obs_text/`・プレイ記録の `title` 列のすべて）。
+
+```json
+{
+  "미래소녀 (feat. 혜지)": "Miraesonyeo (feat.Hyeji)",
+  "1234": "song_id で指定することもできます",
+  "작곡가도 바꾸는 곡": {"title": "曲名", "composer": "作曲者"}
+}
+```
+
+- 左は Overmax が届けた曲名（`http://127.0.0.1:30250/state.json` の `title_original`）か song_id、右はゲームでの表記です。空白の数や Unicode の正規化の違いは無視して比べます
+- 対応が書かれていないハングルの曲を認識すると、ブリッジの画面に `曲名の置き換えなし: 〇〇（song_id 123）` と出ます。それを見て 1 行ずつ足していけます
+- UTF-8 で保存すると、ブリッジを再起動しなくても、次に曲を認識したときから反映されます（今表示中の曲は、選曲で一度動かすと変わります）
+- exe 版は、同梱の対応表を使います。書き足すときは、このファイルを exe と同じフォルダにコピーして編集します
+- 項目の中身を変えるのは曲名と作曲者だけです。ジャケット・自己ベストなどは song_id で探すので影響しません
 
 ## 色分け（`colors.css`）
 

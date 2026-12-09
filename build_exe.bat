@@ -50,6 +50,7 @@ build\venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --con
   --add-data "%~dp0djclass.html;." ^
   --add-data "%~dp0djclass_vertical.html;." ^
   --add-data "%~dp0colors.css;." ^
+  --add-data "%~dp0song_titles.json;." ^
   %OCR_OPTS% ^
   "%~dp0overmax_obs_bridge.py" || goto :error
 

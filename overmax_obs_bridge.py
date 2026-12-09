@@ -63,6 +63,14 @@ DEFAULT_BRIDGE_PORT = 30250
 OVERMAX_EXE_NAME = "overmax.exe"
 # ブリッジが Overmax を起動したあと、この秒数は「接続できません」の警告を出さずに待つ（Overmax は起動時に更新を確かめる）
 OVERMAX_START_WAIT = 30.0
+# 楽曲情報（RPC get_song_info）を取得できなかったときの再試行の間隔（秒）。失敗のたびに倍にし、上限で止める
+INFO_RETRY_BASE = 0.5
+INFO_RETRY_MAX = 10.0
+# ジャケットの取得に失敗したときの再試行の間隔（秒）。通信の失敗は倍にしながら短い間隔で、
+# 404 など画像が無いと分かったときは長い間隔で再試行する
+JACKET_RETRY_BASE = 3.0
+JACKET_RETRY_MAX = 120.0
+JACKET_MISSING_RETRY = 600.0
 # Overmax 作者のジャケット DB 生成スクリプト (orphera/overmax-image-db) と同じ取得元
 DEFAULT_JACKET_URL = "https://v-archive.net/s3/images/jackets/{song_id}.jpg"
 # DJ CLASS の取得元（V-Archive Open API。https://github.com/djmax-in/openapi/wiki）
@@ -593,6 +601,19 @@ class BridgeState:
                 self.song = song
                 self._touch()
 
+    def update_song(self, song_id: Any, mode: Any, diff: Any, fields: Dict[str, Any]) -> bool:
+        """表示中の譜面が (song_id, mode, diff) のままなら、項目を書き換える（後から取れた楽曲情報の反映用）"""
+        with self._lock:
+            cur = self.song
+            if not cur or (cur.get("song_id"), cur.get("mode"), cur.get("diff")) != (song_id, mode, diff):
+                return False
+            new = dict(cur, **fields)
+            if new == cur:
+                return False
+            self.song = new
+            self._touch()
+            return True
+
     def set_result(self, result: Dict[str, Any]) -> None:
         with self._lock:
             self.result = result
@@ -707,6 +728,12 @@ class OvermaxClient:
         self.base_url = ""
         self._rpc_id = 0
         self._song_cache: Dict[int, Dict[str, Any]] = {}
+        # 楽曲情報の取得（info_loop）への依頼。_info_want は取得待ちの曲（最後に頼まれた 1 曲）
+        self._info_cond = threading.Condition()
+        self._info_want: Optional[int] = None
+        # 曲の組み立てから set_song までと、後から取れた楽曲情報の反映を順番に行うためのロック
+        # （組み立てた直後に情報が届いて反映され、そのあと空の曲で上書きされるのを防ぐ）
+        self._song_lock = threading.Lock()
         self._dlc_names: Dict[str, str] = {}
         self.titles = SongTitles()
         self._last_song_log: Optional[Tuple[Any, ...]] = None
@@ -737,13 +764,88 @@ class OvermaxClient:
         return data.get("result") if isinstance(data, dict) else None
 
     def song_info(self, song_id: int) -> Optional[Dict[str, Any]]:
-        if song_id in self._song_cache:
-            return self._song_cache[song_id]
-        info = self.rpc("get_song_info", [song_id])
-        if isinstance(info, dict):
-            self._song_cache[song_id] = info
+        """キャッシュにある楽曲情報を返す。無ければ取得を info_loop に頼んで None を返す（ここでは待たない）"""
+        with self._info_cond:
+            info = self._song_cache.get(song_id)
+            if info is None and self._info_want != song_id:
+                self._info_want = song_id
+                self._info_cond.notify()
             return info
-        return None
+
+    def info_loop(self, stop: threading.Event) -> None:
+        """楽曲情報（RPC get_song_info）を取得するスレッド。
+
+        SSE を受けるスレッドで RPC を待つと、Overmax の応答が遅いあいだ画面の切り替わりなどの処理まで止まり、
+        失敗するとその曲はパック・作曲者・レベルが空のまま（次のイベントまで再試行しない）だった。
+        取れるまで間隔を広げながら再試行し、取れたら今の曲に反映する（最後に頼まれた曲だけを追う）。
+        """
+        tries = 0
+        while not stop.is_set():
+            with self._info_cond:
+                while self._info_want is None and not stop.is_set():
+                    self._info_cond.wait(1.0)
+                song_id = self._info_want
+            if song_id is None:
+                continue
+            info = self.rpc("get_song_info", [song_id])
+            if isinstance(info, dict):
+                if tries:
+                    log(f"楽曲情報を取得しました (song_id={song_id}、{tries + 1} 回目)")
+                tries = 0
+                with self._song_lock:  # 曲の組み立て（_set_from）と同時に走らないようにする
+                    with self._info_cond:
+                        self._song_cache[song_id] = info
+                        if self._info_want == song_id:
+                            self._info_want = None
+                    self._fill_current_song(song_id, info)
+                continue
+            tries += 1
+            if tries == 3:
+                log(f"楽曲情報を取得できません (song_id={song_id})。取得できるまで再試行します")
+            delay = min(INFO_RETRY_BASE * (2 ** (tries - 1)), INFO_RETRY_MAX)
+            with self._info_cond:  # 待っているあいだに別の曲を頼まれたら、すぐそちらを取りにいく
+                end = time.monotonic() + delay
+                while self._info_want == song_id and not stop.is_set():
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        break
+                    self._info_cond.wait(left)
+                if self._info_want != song_id:
+                    tries = 0
+
+    def _info_fields(self, song_id: int, mode: Any, diff: Any, ctx_title: Optional[str],
+                     ctx_floor: Optional[str], info: Dict[str, Any]) -> Dict[str, Any]:
+        """楽曲情報（get_song_info の結果）から決まる項目"""
+        level, floor_name = None, ctx_floor
+        for p in info.get("patterns") or []:
+            if p.get("mode") == mode and p.get("diff") == diff:
+                level = p.get("level")
+                floor_name = floor_name or p.get("floor_name")
+                break
+        dlc = str(info.get("dlc") or "") or None
+        original = ctx_title or info.get("title") or f"Song #{song_id}"
+        title, composer = self.titles.apply(song_id, original, info.get("composer"))
+        return {
+            "title": title,
+            "title_original": original,  # V-Archive の表記（置き換える前）
+            "composer": composer,
+            "dlc": dlc,
+            "dlc_name": (DLC_FULL_NAMES.get(dlc) or self._dlc_names.get(dlc) or dlc) if dlc else None,
+            "level": level,
+            "floor_name": floor_name,
+        }
+
+    def _fill_current_song(self, song_id: int, info: Dict[str, Any]) -> None:
+        """楽曲情報が後から取れたとき、表示中の曲の空いていた項目を埋める"""
+        cur = self.state.current_song()
+        if not cur or cur.get("song_id") != song_id:
+            return
+        placeholder = f"Song #{song_id}"
+        ctx_title = cur.get("title_original")
+        fields = self._info_fields(
+            song_id, cur.get("mode"), cur.get("diff"),
+            ctx_title if ctx_title != placeholder else None, cur.get("floor_name"), info)
+        self.state.update_song(song_id, cur.get("mode"), cur.get("diff"), fields)
 
     def build_song(self, ctx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         song_id = ctx.get("song_id")
@@ -751,31 +853,17 @@ class OvermaxClient:
             return None
         mode, diff = ctx.get("mode"), ctx.get("diff")
         info = self.song_info(song_id) or {}
-        level, floor_name = None, ctx.get("floor_name")
-        for p in info.get("patterns") or []:
-            if p.get("mode") == mode and p.get("diff") == diff:
-                level = p.get("level")
-                floor_name = floor_name or p.get("floor_name")
-                break
         rate = ctx.get("rate")
-        dlc = str(info.get("dlc") or "") or None
-        original = ctx.get("title") or info.get("title") or f"Song #{song_id}"
-        title, composer = self.titles.apply(song_id, original, info.get("composer"))
-        return {
+        song = {
             "song_id": song_id,
-            "title": title,
-            "title_original": original,  # V-Archive の表記（置き換える前）
-            "composer": composer,
-            "dlc": dlc,
-            "dlc_name": (DLC_FULL_NAMES.get(dlc) or self._dlc_names.get(dlc) or dlc) if dlc else None,
             "mode": mode,
             "diff": diff,
-            "level": level,
-            "floor_name": floor_name,
             # 選曲画面で読み取った自己ベスト（未プレイは 0）
             "best_rate": round(rate, 2) if isinstance(rate, (int, float)) and rate > 0 else None,
             "is_max_combo": bool(ctx.get("is_max_combo")),
         }
+        song.update(self._info_fields(song_id, mode, diff, ctx.get("title"), ctx.get("floor_name"), info))
+        return song
 
     def _keep_previous_best(self, song: Dict[str, Any]) -> None:
         """リザルト画面で読んだ rate は「今回の結果」なので、自己ベスト欄には入れない"""
@@ -800,15 +888,16 @@ class OvermaxClient:
                 f"{' → NEW RECORD' if result['is_pb'] else ''}（{reason}）")
 
     def _apply_context(self, ctx: Dict[str, Any], announce: bool) -> None:
-        song = self.build_song(ctx)
-        if not song:
-            return
         in_result = self.state.in_result()
-        if in_result:
-            self._keep_previous_best(song)
-        else:
-            song["best_known"] = True  # 選曲画面で読み取った値（0.00% は未プレイと分かっている）
-        self.state.set_song(song)
+        with self._song_lock:
+            song = self.build_song(ctx)
+            if not song:
+                return
+            if in_result:
+                self._keep_previous_best(song)
+            else:
+                song["best_known"] = True  # 選曲画面で読み取った値（0.00% は未プレイと分かっている）
+            self.state.set_song(song)
         if announce and chart_key(song) != self._last_song_log:
             self._last_song_log = chart_key(song)
             log(f"楽曲: {song['title']} [{song['mode']} {song['diff']}"
@@ -840,10 +929,11 @@ class OvermaxClient:
             # 選曲画面で記録を読み取ったときにも届くので、リザルト画面のものだけ「結果」として扱う
             if not self.state.in_result():
                 return
-            song = self.build_song(payload)
-            if song:
-                self._keep_previous_best(song)
-                self.state.set_song(song)
+            with self._song_lock:
+                song = self.build_song(payload)
+                if song:
+                    self._keep_previous_best(song)
+                    self.state.set_song(song)
             self._record_result(payload, bool(payload.get("is_pb")))
 
     @staticmethod
@@ -1329,7 +1419,6 @@ def image_type(data: bytes) -> Optional[str]:
 
 
 class JacketStore:
-    RETRY_AFTER_SEC = 600  # 取得に失敗した曲は 10 分間再試行しない
 
     def __init__(self, url_template: str, cache_dir: Path, override_dir: Path, online: bool) -> None:
         self.url_template = url_template
@@ -1337,7 +1426,8 @@ class JacketStore:
         self.override_dir = override_dir
         self.online = online
         self._lock = threading.Lock()
-        self._failed: Dict[int, float] = {}
+        # 取得に失敗した曲: song_id → (次に試してよい時刻, 続けて失敗した回数)
+        self._failed: Dict[int, Tuple[float, int]] = {}
         self._opener = urllib.request.build_opener()  # 外部通信はシステムのプロキシ設定に従う
 
     def _local(self, song_id: int) -> Optional[bytes]:
@@ -1359,7 +1449,8 @@ class JacketStore:
             data = self._local(song_id)
             if data:
                 return data
-            if self._failed.get(song_id, 0) > time.time():
+            until, fails = self._failed.get(song_id, (0.0, 0))
+            if until > time.time():
                 return None
             url = self.url_template.format(song_id=song_id)
             try:
@@ -1375,35 +1466,49 @@ class JacketStore:
                 self._failed.pop(song_id, None)
                 return data
             except Exception as e:  # noqa: BLE001
-                self._failed[song_id] = time.time() + self.RETRY_AFTER_SEC
-                log(f"ジャケット画像を取得できませんでした (song_id={song_id}): {e}")
+                fails += 1
+                if isinstance(e, urllib.error.HTTPError) and e.code in (403, 404, 410):
+                    delay = JACKET_MISSING_RETRY  # 取得元に画像が無い
+                else:  # タイムアウトなど一時的な失敗は、短い間隔で取り直す
+                    delay = min(JACKET_RETRY_BASE * (2 ** (fails - 1)), JACKET_RETRY_MAX)
+                self._failed[song_id] = (time.time() + delay, fails)
+                log(f"ジャケット画像を取得できませんでした (song_id={song_id}): {e}"
+                    f" → {delay:.0f} 秒後に再試行します")
                 return None
 
 
 def jacket_file_loop(state: BridgeState, jackets: JacketStore, out_path: Optional[Path],
                      stop: threading.Event) -> None:
-    """曲が変わったらジャケットを先読みし、OBS 画像ソース用の jacket.jpg を差し替える"""
-    last_id: Optional[int] = None
+    """曲が変わったらジャケットを先読みし、OBS 画像ソース用の jacket.jpg を差し替える。
+
+    取得に失敗しても、その曲のあいだは取れるまで読み直す（再試行の間隔は JacketStore が決める）。
+    """
+    shown: Optional[int] = None    # jacket.jpg に書き出した曲（out_path が無ければ先読みできた曲）
+    cleared: Optional[int] = None  # 画像がまだ無くて jacket.jpg を消した曲（何度も消さないため）
     last_mtime = 0
     while not stop.is_set():
         song = state.current_song()
         song_id = song.get("song_id") if song else None
-        if isinstance(song_id, int) and song_id != last_id:
+        if isinstance(song_id, int) and song_id != shown:
             data = jackets.get(song_id)
-            if out_path is not None:
-                if data and atomic_write_bytes(out_path, data):
+            if data:
+                if out_path is None:
+                    shown = song_id
+                elif atomic_write_bytes(out_path, data):
                     # OBS の画像ソースは更新日時（秒単位）の変化で再読み込みするので、必ず 1 秒以上進める
                     last_mtime = max(int(time.time()), last_mtime + 1)
                     try:
                         os.utime(out_path, (last_mtime, last_mtime))
                     except OSError:
                         pass
-                elif not data:
-                    try:  # 画像が無い曲では前の曲のジャケットを残さない（OBS 側は非表示になる）
+                    shown, cleared = song_id, None
+            elif song_id != cleared:
+                if out_path is not None:
+                    try:  # 画像が無いあいだは前の曲のジャケットを残さない（OBS 側は非表示になる）
                         out_path.unlink()
                     except OSError:
                         pass
-            last_id = song_id
+                shown, cleared = None, song_id
         stop.wait(0.2)
 
 
@@ -1802,6 +1907,7 @@ def main() -> int:
     if not args.no_event_log:
         client.event_log = EventLog(SCRIPT_DIR / "bridge_events.log")
     threading.Thread(target=client.run_forever, args=(stop,), daemon=True).start()
+    threading.Thread(target=client.info_loop, args=(stop,), daemon=True).start()
     out_dir = None if args.no_text else Path(args.text_dir)
     if out_dir is not None:
         threading.Thread(target=text_writer_loop, args=(state, out_dir, stop), daemon=True).start()

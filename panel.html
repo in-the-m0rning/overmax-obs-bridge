@@ -186,16 +186,28 @@
   const title = $("title"), jacketImg = $("jacket");
   const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");
 
-  let lastVersion = -1, lastKey = "", jacketId = null;
+  let lastVersion = -1, lastKey = "", jacketId = null, jacketTimer = null;
 
   function setJacket(songId) {
     if (songId === jacketId) return;
     jacketId = songId;
+    clearTimeout(jacketTimer);
     if (!opt.jacket || songId == null) { jacketImg.classList.remove("ok"); return; }
-    const src = "/jacket/" + songId + ".jpg";
+    loadJacket(songId, 0);
+  }
+
+  // ブリッジがまだ画像を取れていない（ダウンロード中・失敗して再試行待ち）ときは、曲が変わるまで間隔を広げて読み直す。
+  // 読み直すたびに URL を変えて、失敗した応答を使い回さないようにする
+  function loadJacket(songId, tries) {
+    const src = "/jacket/" + songId + ".jpg" + (tries ? "?retry=" + tries : "");
     const pre = new Image();
     pre.onload = () => { if (jacketId === songId) { jacketImg.src = src; jacketImg.classList.add("ok"); } };
-    pre.onerror = () => { if (jacketId === songId) jacketImg.classList.remove("ok"); };
+    pre.onerror = () => {
+      if (jacketId !== songId) return;
+      jacketImg.classList.remove("ok");
+      jacketTimer = setTimeout(() => { if (jacketId === songId) loadJacket(songId, tries + 1); },
+                               Math.min(1000 * (tries + 1), 5000));
+    };
     pre.src = src;
   }
 

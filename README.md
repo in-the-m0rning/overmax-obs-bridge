@@ -343,7 +343,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 
 - V-Archive（`https://v-archive.net/s3/images/jackets/{song_id}.jpg`）から曲ごとに 1 回だけ取得し、`jacket_cache/` に保存します。
 - `jackets/{song_id}.jpg` を置くと、その画像が優先されます。曲 ID は `http://127.0.0.1:30250/state.json` の `song_id` で確認できます。
-- 取得できない曲は空枠になり、`jacket.jpg` は削除されます。
+- 取得できない曲は空枠になり、`jacket.jpg` は削除されます。通信の失敗（タイムアウトなど）は 3 秒後から間隔を広げて（最大 2 分）、取得元に画像が無いときは 10 分ごとに取り直し、取れたらその時点でパネル・`jacket.jpg` に反映されます。
 
 ## コマンドラインオプション
 

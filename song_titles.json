@@ -1,6 +1,6 @@
 {
   "_説明": "曲名をゲームの日本語環境の表記に置き換える対応表。左に V-Archive（Overmax）の曲名か song_id、右にゲームでの表記を書く。作曲者も変えるときは {\"title\": \"...\", \"composer\": \"...\"} と書く。UTF-8 で保存すると、次に曲を認識したときから反映される",
-  "_出典": "V-Archive の曲一覧（https://v-archive.net/db/v2/songs.json）でハングルを含む曲を、DJMAX/TAPSONICシリーズ攻略wiki の楽曲一覧（https://w.atwiki.jp/djmaxinfo/pages/169.html）と全譜面のレベルで突き合わせた（2026-12-09 時点、82 曲）",
+  "_出典": "V-Archive の曲一覧（https://v-archive.net/db/v2/songs.json）でハングルを含む曲を、DJMAX/TAPSONICシリーズ攻略wiki の楽曲一覧（https://w.atwiki.jp/djmaxinfo/pages/169.html）と全譜面のレベルで突き合わせた（2026-12-09 時点、82 曲）。後半は、V-Archive では英語・ローマ字の表記になっている日本語の曲名・作曲者を同じ方法で調べたもの（16 曲）",
   "비상 ~Stay With Me~": "Soar ~Stay With Me~",
   "설레임": "Heart Beat",
   "태권부리": "Tae Kwon Buri",
@@ -82,5 +82,21 @@
   "천공의 둥지 (프레이-이시스)": {"title": "The Nest of Sky (Prey-Isys)", "composer": "Jaekwang Lee"},
   "추격 섬멸전 ~Wicked Frontier Remix~": "Final Pursuit ~Wicked Frontier Remix~",
   "캐릭터 선택창 ~PahNic Remix~ (feat. Funtwo)": "Character Stage ~PahNic Remix~ (feat. Funtwo)",
-  "헨돈마이어 ~ned Remix~": "Hendon Myre ~ned Remix~"
+  "헨돈마이어 ~ned Remix~": "Hendon Myre ~ned Remix~",
+  "Koi no Moonlight": "恋のMoonlight",
+  "Ashita e no Kodou": "明日への鼓動",
+  "Silver Will": "銀の意志",
+  "To the Future.": "未来へ。",
+  "1! 2! 3! 4! Streaming rn CHU!": "1!2!3!4! ただいま配信CHU!",
+  "小緋縅(kohiodoshi)": "小緋縅 (kohiodoshi)",
+  "mochimochi (feat. Hatsune Miku)": "mochimochi (feat. 初音ミク)",
+  "#1f1e33": {"title": "#1f1e33", "composer": "かめりあ(EDP)"},
+  "trappola bewitching": "妖艶魔女 -trappola bewitching-",
+  "Wake Up feat.a-m": {"title": "Wake Up feat.a-m", "composer": "ああああ+翡乃イスカ"},
+  "脳天直撃": {"title": "脳天直撃", "composer": "黒沢ダイスケ VS 穴山大輔"},
+  "And Revive The Melody": {"title": "And Revive The Melody", "composer": "黒魔"},
+  "Don't Fight The Music": {"title": "Don't Fight The Music", "composer": "黒魔"},
+  "Eta Beta Eta": {"title": "Eta Beta Eta", "composer": "ルゼ"},
+  "MEGATØNiX PHANTØM": {"title": "MEGATØNiX PHANTØM", "composer": "ルゼ"},
+  "PPPP (feat. Hatsune Miku, Kasane Teto)": "PPPP (feat.初音ミク , 重音テト)"
 }

@@ -115,6 +115,12 @@
 [data-dlc="VL3"]  { --c: #EF6F7C; }  /* V LIBERTY 3 */
 [data-dlc="VL4"]  { --c: #D3C395; }  /* V LIBERTY 4 */
 [data-dlc="VL5"]  { --c: #FDFDFC; }  /* V LIBERTY 5 */
+/* V STAGE: 未リリースのため仮の色（既定の灰色と同じ）。リリース後に選曲画面の帯の色に置き換える */
+[data-dlc="VS"]   { --c: #888888; }  /* V STAGE（仮） */
+[data-dlc="VS2"]  { --c: #888888; }  /* V STAGE 2（仮） */
+[data-dlc="VS3"]  { --c: #888888; }  /* V STAGE 3（仮） */
+[data-dlc="VS4"]  { --c: #888888; }  /* V STAGE 4（仮） */
+[data-dlc="VS5"]  { --c: #888888; }  /* V STAGE 5（仮） */
 
 /* コラボ: 選曲画面でジャケットの左にある帯の色 */
 [data-dlc="GC"]   { --c: #51edfd; }  /* GROOVE COASTER */

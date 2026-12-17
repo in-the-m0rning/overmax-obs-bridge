@@ -1,0 +1,19 @@
+---
+paths:
+  - "*.html"
+  - "colors.css"
+---
+
+# フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html`）
+
+- フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
+- `djclass.html` は配信レイアウトの右下の DJ CLASS パネル（440×216・X1456/Y840）を置き換える固定サイズのパネルで、`state.dj_class.modes[state.dj_class.mode]` を出す（`mode=6B` で固定）。作りは `panel.html` と同じ（内側を不透明に塗り、外枠と影は背景画像側。`palette`/`accent` も同じ。pop ではこのパネルはライム）。値が無いときも隠さず「—」を出す（背景の仮テキストを覆うため）。左上のタグは見出しレイヤーと同じ位置で、CLASS UP! のときだけ `--hot` で揺れるので、OBS では見出しレイヤーより上に置く。`/state.json` のポーリングと `ink`/`paint` は他の HTML と同じものを持っている
+- 3 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの定数 `TITLE_MAX`/`TITLE_MIN` だけ）で、CSS の大きさと、パネルの中の並び（`#upper` / `#lower`。BEST 欄は下の段の右端）だけが違う
+- **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと。DLC は `[data-dlc="VE5"]` の完全一致で 1 パック 1 行。先頭の `[data-dlc]`（灰色）が既定で、同じ詳細度なので後に書いた個別の行が勝つ。DJMAX のパックの色は、選曲画面のカテゴリ帯の実測値（Overmax の `docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md`）。コラボと TRIBUTE・64514 はゲームでは共通色なので、パックごとに選んだ色にしている。新しいパックが出たら、`DLC_FULL_NAMES`（表示名）と `colors.css`（色）の両方に追加する
+- panel の BEST / RATE 欄（`#best`）は、縁取りと影をボタン数・難易度のバッジと同じ（黒の縁取り・白い影・高さ 30px）にしている。表示中の値が 100.00% なら `data-best="pp"`、MAX COMBO なら `"mc"` をつけ、見出しの地を `--c`（`--best-pp` / `--best-mc`）で塗る。PERFECT PLAY が優先。どちらのときも `.crown` クラスで見出しの左に王冠（インライン SVG、`fill: currentColor` なので `ink()` の文字色になる）を出す。王冠は `colors=0` でも出る。resultNoData（「—」）や未プレイではどちらもつけない。overlay には同じ欄が無い
+- `colors=0` の意味は 2 つの HTML で違う。panel は属性をつけず、変更前の見た目（アクセント色 1 色＋枠線）に戻る。overlay はボタン数と DLC だけを灰色に戻し、難易度は変更前と同じく色分けする
+- `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰める
+- `panel_vertical.html` は配信レイアウトの縦画面（1080×1920）の楽曲情報パネル（720×300・X20/Y20。上の段の左で、右隣が DJ CLASS）用で、ソースは 720×320・X20/Y0。縦画面の見出しタグは枠の上辺にまたがる（キャンバスの Y6）ので、ソースを 20px 上に広げ、上 17px をキャンバスの地（`--canvas` #161618）、次の 3px を枠の上辺の線で塗って、見出しレイヤーの静的な NOW PLAYING を覆う（OBS では見出しレイヤーより上に置く）。タグの位置・大きさは縦・見出しレイヤーと同じ（`top: 6px; left: 16px`、20px）。中は上の段（`#upper`: ジャケット 168×168 と曲情報・ボタン数・難易度・レベル）と下の段（`#lower`: 右寄せの BEST 欄。幅は中身に合わせる。背景画像の BEST / DJ POWER の 2 欄はパネルの地で覆う）。レイアウト側の寸法が変わったらここも合わせる
+- `djclass_vertical.html` は縦画面の DJ CLASS パネル（300×300・X760/Y20）用で、ソースは 300×320・X760/Y0。上 20px の作りとタグの位置は `panel_vertical.html` と同じ。JS は `djclass.html` と同じもの（違うのは DJ CLASS を 2 行まで折り返して縮める `fitClass` と `CLASS_MAX`/`CLASS_MIN` だけ）で、片方を変えたらもう片方も合わせる
+- 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
+- 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない

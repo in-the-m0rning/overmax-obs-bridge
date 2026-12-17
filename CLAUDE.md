@@ -33,23 +33,10 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## アーキテクチャ（`overmax_obs_bridge.py`）
 
-スレッド 7 本（`--no-record` と `--no-screenshot` の両方のときは 6 本。DJ CLASS が有効なら 1 本増える）が `BridgeState`（ロック付きの共有状態）を介してやり取りする。
-
-| スレッド | 役割 |
-| --- | --- |
-| `OvermaxClient.run_forever` | SSE を受信して `handle_event` で状態を更新。30 秒無音（Overmax は 15 秒ごとに ping）か切断で 2 秒後に再接続し、接続先も毎回解決し直す |
-| `OvermaxClient.info_loop` | RPC `get_song_info` で楽曲情報を取る。`song_info()` がキャッシュに無い曲を頼み（最後に頼まれた 1 曲だけを追う）、取れたら `_fill_current_song` で表示中の曲の項目を埋める。失敗したら 0.5 秒から倍にして最大 10 秒間隔で再試行 |
-| `text_writer_loop` | 0.2 秒ごとに `version` を見て、変わった `obs_text/*.txt` だけを書き換える |
-| `jacket_file_loop` | 曲が変わったら `obs_text/jacket.jpg` を差し替える。取れなかったら同じ曲のあいだ 0.2 秒ごとに `JacketStore.get` を呼び直す（実際に取りにいく間隔は `JacketStore` が決める） |
-| `phase_loop` | 0.5 秒ごとに `update_phase()` を呼ぶ。時間の経過だけで変わる `phase`（Unknown が続いたらプレイ中）を反映して `version` を進める |
-| `PlayRecorder.run` | `result_seq` が変わったら（リザルト画面に入ったら）画面を OCR して、1 プレイ 1 行を `play_records.csv` に追記する。NEW RECORD ならリザルト画面を `screenshots/` に保存する。`--no-record` と `--no-screenshot` の両方のときは起動しない |
-| `DjClassFetcher.run` | `varchive.json`（または `--varchive-nickname`/`--varchive-token`）があるときだけ起動。V-Archive Open API から 4B〜8B の DJ CLASS を取って `set_dj_class` で入れる |
-| メイン（`ThreadingHTTPServer`） | `/`・`/panel`・`/panel-vertical`・`/djclass`・`/djclass-vertical`・`/colors.css`・`/state.json`・`/jacket/{id\|current}.jpg`・`/emblem/{tier}.png` |
-
 - **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
 - **接続先の解決**: `endpoint_candidates()` が `overmax_dirs()`（`--overmax-dir`、`OVERMAX_DATA_DIR`、`%LOCALAPPDATA%\Overmax`、スクリプトのフォルダ、カレント）の `cache/ipc_endpoint.json` を候補にし、更新日時が一番新しいものを使う。ポータブル版の Overmax（overmax.exe の横に cache/ がある）は `--overmax-dir` を指定しないと見つからない（接続は既定ポート 30110 で成功してしまうので気づきにくい）
 - **Overmax の起動**: `main()` はポートを開けたあと、他のスレッドを動かす前に `start_overmax_if_needed()` を呼ぶ。`overmax.exe` のプロセスが無ければ（System32 の `tasklist` で確認。IPC に接続できるかでは判断しない。Overmax 側で連携をオフにしていると二重に起動してしまうため）、`overmax_dirs()` の順に探した `overmax.exe` を `DETACHED_PROCESS` で起動する（ブリッジを閉じても残る）。exe 版はブートローダーが `SetDllDirectoryW(_MEIPASS)` と `_PYI_*` の環境変数を設定していて、どちらも子プロセスに引き継がれる（実験で確認）ので、`launch_overmax` は起動する間だけ DLL の検索先を外し、`_PYI_*` を除いた環境変数で起動する。DLL の検索先はプロセス全体の設定なので、他のスレッドが動き出す前に呼ぶこと。起動したら `OVERMAX_START_WAIT` 秒は `run_forever` が「接続できません」の警告を出さない。`--no-overmax-launch` で無効。動作確認は `overmax.exe` という名前のダミー（作業用フォルダで `csc.exe` でビルド）で行い、ブリッジは Git Bash の `timeout` ではなく PowerShell の `Stop-Process` で止める（`timeout` は起動した Overmax ごと止めてしまう）
-- **DLC の表示名**: `build_song` の `dlc_name` は `DLC_FULL_NAMES`（コード → 省略しない正式名の対応表）→ `cache/dlcs.json`（`endpoint_candidates()` と同じ候補から読む）→ コードの順で決める。V-Archive の名前は一部が省略形（`EMOTIONAL S.` など）なので、対応表が優先。新しいパックが出たら対応表に追加する
+- **DLC の表示名**: `build_song` の `dlc_name` は `DLC_FULL_NAMES`（コード → 省略しない正式名の対応表）→ `cache/dlcs.json`（`endpoint_candidates()` と同じ候補から読む）→ コードの順で決める。V-Archive の名前は一部が省略形（`EMOTIONAL S.` など）なので、対応表が優先。新しいパックが出たら、対応表と `colors.css`（色）の両方に追加する
 - **曲名の置き換え**: Overmax の曲データは V-Archive の songs.json そのもので、曲名は韓国語の表記しか無い（Overmax の言語設定は UI だけ）。`build_song` は `SongTitles.apply` で `song_titles.json`（`resource_file()` 経由。exe に同梱、横に置けば優先）の対応表を引き、`title` を置き換える（元の表記は `title_original`）。キーは曲名（NFC・空白をそろえて比較）か song_id の文字列、値は文字列か `{title, composer}`。更新日時を 2 秒ごとに見て読み直す。対応の無いハングルの曲名は song_id ごとに 1 回ログに出す
 - **楽曲情報**: SSE の context（`song_id`/`mode`/`diff`/`rate` など）に RPC `get_song_info` の結果（曲名・作曲者・dlc・`patterns[]` の level と `floor_name`）を `build_song` で合わせる（情報から決まる項目は `_info_fields`）。RPC 結果は song_id ごとにキャッシュ。Overmax は RPC エラーを HTTP 500 + JSON で返す
   - SSE のスレッドでは RPC を呼ばない（Overmax の応答待ちで画面の切り替わりの処理まで止まり、失敗した曲はパック・作曲者・レベルが次のイベントまで空のままだった）。キャッシュに無ければ空の項目で表示し、`info_loop` が取れた時点で `BridgeState.update_song` で埋める（譜面 `(song_id, mode, diff)` が変わっていれば何もしない）
@@ -72,9 +59,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - `result_seq` は `set_scene` で、`display_scene` が Result 以外（Unknown を除く）から Result に変わったときだけ 1 増える。起動直後にすでにリザルト画面だった場合（プレイを見ていない）は数えず、リザルト中に認識が一瞬 Unknown になっても二重に数えない
 - `PlayRecorder` は `record_snapshot()`（`seq`・楽曲・結果・`baseline` をロック内でまとめて取る）で状態を読む。リザルトから選曲画面に戻ると `result` と `baseline` が消えるので、記録にはリザルト画面にいる間に取ったスナップショットを使う（`prev_best_rate` は `baseline` から）
 - カウントアップ演出の途中の値を拾わないよう、`reconcile` に通った読み取りが 2 回続けて同じ（`stable_key`）になるまで 0.5 秒ごとに読み直す（最大 12 秒）。1 回しか通らなければ `ocr_status` に `;single_read`、読めなければ `failed:…` をつけ、そのときの画面を `ocr_failed/` に残す（最新 30 枚）
-- `result_ocr.py` の読み取り位置（`ROI` など）は 1920×1080 基準で、他の 16:9 の画面は拡大縮小して合わせる。
-- リングの周りの数字（MAX 100% / MAX 1~90% / BREAK / BEST COMBO）は判定数の割合で位置が変わる。決まった位置で読むと別の見出しの数字を拾う（4B の画面で MAX 100% の位置に MAX 1~90% があった）ので、`RING_AREA` を文字検出（`use_det=True`）して見出しを探し（`_find_ring_labels`、RATE の `91.90%` などと取り違えないよう小数点を含む文字は除く）、見出しのすぐ上の色のついた列だけを読む（`_number_above`。1 桁の数字は広い範囲のままだと読めない）。見出しが見つからない値は None にして突き合わせを省く。BEST COMBO だけは必須の値なので、見つからなければ決まった位置（`ROI["best_combo"]`）で読む
-- `reconcile` は画面上の重複する値（MAX 100% と BREAK は左の判定欄とリングの周りの 2 か所に出る、MAX 90%〜1% の合計は「MAX 1~90%」）で突き合わせ、1 つだけ読めない値はこの関係から補う。RATE・SCORE は判定の数から計算でき、食い違ったら記録は残して `warn:` をつける
+- 読み取りの詳細（`ROI` の基準、リングの周りの数字の読み方、`reconcile` の突き合わせ）は `.claude/rules/result-ocr.md` にある（`result_ocr.py` を扱うときに読み込まれる）
 - **NEW RECORD のスクリーンショット**: `PlayRecorder.run` は `wait_result_seq`（`set_scene` が `result_seq` を増やすと `_result_cond` で起きる）で待ち、`_record_play` の最初に `ResultShooter` のスレッドを起こす。OCR は 1 回に数秒かかり、読み終わってから撮るとすぐに抜けたときに撮れなかったため、撮影は OCR と切り離して検知直後から 0.2 秒ごとに撮り続ける。OCR の読み取りが済んだ（または抜けた）ら `finish()` で止め、NEW RECORD の帯が写っている最新の画面（`result_ocr.band_is_new_record_bgra`）→ 無ければ最新の画面を選ぶ（抜ける直前の暗転途中を避けるため）。`build_row` の `is_new_record`（CSV と同じ判定）が立ったときだけ `_save_shot` で PNG にして保存する。`display_scene` は認識が途切れてもリザルトのままなので、暗転などを撮らないよう生の `scene` が Result のときだけ撮る（`record_snapshot` の `scene`、撮った後にも確かめる）。撮影は `result_ocr.grab_game`（ctypes の GDI。mss と同じ BitBlt）、PNG 化は `result_ocr.encode_png`（zlib）で、OCR のパッケージが無くても `--no-ocr` でも動く。`--no-record` のときは `writer` が None で、OCR も使わずにスクリーンショットだけ撮る
 - `result_ocr.py` は標準ライブラリだけで import できるようにしておく（外部パッケージは関数の中で import し、そろっているかは `available()` が `importlib.util.find_spec` で確かめる）。トップレベルで import すると、パッケージが無いときに `result_ocr` ごと import に失敗し、「未インストール」ではなく「result_ocr.py が見つかりません」と表示されてしまう
 
@@ -109,25 +94,10 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html`）
 
-- フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
-- `djclass.html` は配信レイアウトの右下の DJ CLASS パネル（440×216・X1456/Y840）を置き換える固定サイズのパネルで、`state.dj_class.modes[state.dj_class.mode]` を出す（`mode=6B` で固定）。作りは `panel.html` と同じ（内側を不透明に塗り、外枠と影は背景画像側。`palette`/`accent` も同じ。pop ではこのパネルはライム）。値が無いときも隠さず「—」を出す（背景の仮テキストを覆うため）。左上のタグは見出しレイヤーと同じ位置で、CLASS UP! のときだけ `--hot` で揺れるので、OBS では見出しレイヤーより上に置く。`/state.json` のポーリングと `ink`/`paint` は他の HTML と同じものを持っている
-- 3 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの定数 `TITLE_MAX`/`TITLE_MIN` だけ）で、CSS の大きさと、パネルの中の並び（`#upper` / `#lower`。BEST 欄は下の段の右端）だけが違う
-- **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと。DLC は `[data-dlc="VE5"]` の完全一致で 1 パック 1 行。先頭の `[data-dlc]`（灰色）が既定で、同じ詳細度なので後に書いた個別の行が勝つ。DJMAX のパックの色は、選曲画面のカテゴリ帯の実測値（Overmax の `docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md`）。コラボと TRIBUTE・64514 はゲームでは共通色なので、パックごとに選んだ色にしている。新しいパックが出たら、`DLC_FULL_NAMES`（表示名）と `colors.css`（色）の両方に追加する
-- panel の BEST / RATE 欄（`#best`）は、縁取りと影をボタン数・難易度のバッジと同じ（黒の縁取り・白い影・高さ 30px）にしている。表示中の値が 100.00% なら `data-best="pp"`、MAX COMBO なら `"mc"` をつけ、見出しの地を `--c`（`--best-pp` / `--best-mc`）で塗る。PERFECT PLAY が優先。どちらのときも `.crown` クラスで見出しの左に王冠（インライン SVG、`fill: currentColor` なので `ink()` の文字色になる）を出す。王冠は `colors=0` でも出る。resultNoData（「—」）や未プレイではどちらもつけない。overlay には同じ欄が無い
-- `colors=0` の意味は 2 つの HTML で違う。panel は属性をつけず、変更前の見た目（アクセント色 1 色＋枠線）に戻る。overlay はボタン数と DLC だけを灰色に戻し、難易度は変更前と同じく色分けする
-- `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰める
-- `panel_vertical.html` は配信レイアウトの縦画面（1080×1920）の楽曲情報パネル（720×300・X20/Y20。上の段の左で、右隣が DJ CLASS）用で、ソースは 720×320・X20/Y0。縦画面の見出しタグは枠の上辺にまたがる（キャンバスの Y6）ので、ソースを 20px 上に広げ、上 17px をキャンバスの地（`--canvas` #161618）、次の 3px を枠の上辺の線で塗って、見出しレイヤーの静的な NOW PLAYING を覆う（OBS では見出しレイヤーより上に置く）。タグの位置・大きさは縦・見出しレイヤーと同じ（`top: 6px; left: 16px`、20px）。中は上の段（`#upper`: ジャケット 168×168 と曲情報・ボタン数・難易度・レベル）と下の段（`#lower`: 右寄せの BEST 欄。幅は中身に合わせる。背景画像の BEST / DJ POWER の 2 欄はパネルの地で覆う）。レイアウト側の寸法が変わったらここも合わせる
-- `djclass_vertical.html` は縦画面の DJ CLASS パネル（300×300・X760/Y20）用で、ソースは 300×320・X760/Y0。上 20px の作りとタグの位置は `panel_vertical.html` と同じ。JS は `djclass.html` と同じもの（違うのは DJ CLASS を 2 行まで折り返して縮める `fitClass` と `CLASS_MAX`/`CLASS_MIN` だけ）で、片方を変えたらもう片方も合わせる
-- 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
-- 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない
+HTML・CSS の決まり（HTML 間で重複している処理、色分けの仕組み、各パネルの寸法と配置など）は `.claude/rules/frontend.md` にある（`*.html`・`colors.css` を扱うときに読み込まれる）。
 
 ## 新しい項目を追加するとき
 
 楽曲の項目は `build_song` → `/state.json` → 各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら README の表も更新する。
 
 プレイ記録の列を増やすときは `RECORD_COLUMNS` と `PlayRecorder.build_row` に追加し、README の「記録される列」の表も更新する（列の構成が変わると、ユーザーの既存の CSV は別名に移される）。
-
-## その他
-
-- `.gitattributes`: `*.bat` は CRLF、それ以外（py/html/md）は LF
-- `obs_text/`・`jacket_cache/`・`bridge_events.log*`・`play_records*.csv`・`ocr_failed/`・`screenshots/` は実行時に、`build/`・`dist/` はビルドで作られるもので、`.gitignore` 済み。ユーザーの設定 `varchive.json` と、ユーザーが置くエンブレム画像 `djclass_emblems/` も `.gitignore` 済み

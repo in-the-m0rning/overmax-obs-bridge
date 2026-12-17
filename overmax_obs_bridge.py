@@ -133,7 +133,7 @@ DLC_FULL_NAMES = {
     "VE4": "V EXTENSION 4", "VE5": "V EXTENSION 5",
     "VL": "V LIBERTY", "VL2": "V LIBERTY 2", "VL3": "V LIBERTY 3",
     "VL4": "V LIBERTY 4", "VL5": "V LIBERTY 5",
-    "VS": "V STAGE", "VS2": "V STAGE 2", "VS3": "V STAGE 3",
+    "VS1": "V STAGE", "VS2": "V STAGE 2", "VS3": "V STAGE 3",
     "VS4": "V STAGE 4", "VS5": "V STAGE 5",
     "PLI1": "TRIBUTE Vol.1", "PLI2": "64514 Part.1", "PLI3": "TRIBUTE Vol.2", "PLI4": "64514 Part.2",
     "GC": "GROOVE COASTER", "GG": "GUILTY GEAR", "CY": "CYTUS", "DM": "DEEMO",

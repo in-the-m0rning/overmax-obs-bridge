@@ -115,8 +115,8 @@
 [data-dlc="VL3"]  { --c: #EF6F7C; }  /* V LIBERTY 3 */
 [data-dlc="VL4"]  { --c: #D3C395; }  /* V LIBERTY 4 */
 [data-dlc="VL5"]  { --c: #FDFDFC; }  /* V LIBERTY 5 */
-/* V STAGE: 未リリースのため仮の色（既定の灰色と同じ）。リリース後に選曲画面の帯の色に置き換える */
-[data-dlc="VS"]   { --c: #f4e5f1; }  /* V STAGE */
+/* V STAGE: V-Archive のコードは VS1 から始まる。VS2 以降は未リリースのため仮の色（既定の灰色と同じ）。リリース後に選曲画面の帯の色に置き換える */
+[data-dlc="VS1"]  { --c: #f4e5f1; }  /* V STAGE */
 [data-dlc="VS2"]  { --c: #888888; }  /* V STAGE 2（仮） */
 [data-dlc="VS3"]  { --c: #888888; }  /* V STAGE 3（仮） */
 [data-dlc="VS4"]  { --c: #888888; }  /* V STAGE 4（仮） */

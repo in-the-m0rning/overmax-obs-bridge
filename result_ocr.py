@@ -64,6 +64,27 @@ RING_DIGIT_SAT = 80
 # 前処理の組み合わせ（拡大率, 方式）。複数の読み取り結果を多数決にして、暗い行の取りこぼしを減らす
 VARIANTS = ((4, "rgb"), (3, "rgb"), (4, "max_inv"))
 
+# OCR（onnxruntime）が使うスレッド数。RapidOCR の既定（-1）では全コアを使い、待ちの間もスピンして CPU を手放さないため、
+# リザルト画面で読むたびに CPU 使用率が 100% に張り付いていた（4 コアの計測で 1 回の読み取りに CPU 3.4 秒。1 スレッドなら 1.9 秒）。
+# 1 にすると推論は呼んだスレッドの上だけで動く
+OCR_THREADS = 1
+
+# 画面の画素の比較（カウントアップ演出が終わったかを OCR せずに確かめる）。
+# 同じ画面でも描画の揺らぎで値が少しだけ変わることがあるので、差がこれ以下の画素は変わっていないとみなす
+# （数字が変われば、文字と背景の差でこれよりずっと大きく変わる）
+PIXEL_TOL = 24
+
+
+def _judge_box(i: int) -> Tuple[int, int, int, int]:
+    cy = JUDGE_ROW_Y0 + JUDGE_ROW_STEP * i
+    return JUDGE_ROW_X[0], cy - JUDGE_ROW_HALF, JUDGE_ROW_X[1], cy + JUDGE_ROW_HALF
+
+
+# カウントアップ演出で変わる、位置の決まった読み取り範囲（判定欄の 12 行と RATE・SCORE など）。
+# ここの画素が止まるまでは OCR しない（演出の途中の値を読んでも捨てるだけなので）
+STILL_BOXES = [_judge_box(i) for i in range(len(JUDGE_LABELS))] + [
+    ROI[k] for k in ("rate", "score", "dj_power", "dj_class_point", "speed")]
+
 _ZERO_LIKE = "。oO〇○Ｏ"  # 0 が丸（。）などに誤認識されることがある
 _PERIOD_LIKE = "。．"
 
@@ -283,6 +304,20 @@ def encode_png(width: int, height: int, bgra: bytes) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
 
 
+def regions_unchanged(a, b, boxes: List[Tuple[int, int, int, int]], tol: int = PIXEL_TOL) -> bool:
+    """capture_game で撮った 2 枚の画面で、boxes（1920x1080 基準。画面の大きさに合わせて拡大縮小する）の範囲の画素が
+    変わっていないか。変わっていなければ、その範囲の数字は止まっている（読み直しても同じ値になる）"""
+    from PIL import ImageChops
+    if a.size != b.size:
+        return False
+    w, h = a.size
+    for left, top, right, bottom in boxes:
+        box = (left * w // REF_W, top * h // REF_H, -(-right * w // REF_W), -(-bottom * h // REF_H))  # 外側に丸める
+        if any(hi > tol for _, hi in ImageChops.difference(a.crop(box), b.crop(box)).getextrema()):
+            return False
+    return True
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 読み取り
 # ─────────────────────────────────────────────────────────────────────────────
@@ -300,7 +335,10 @@ class ResultReader:
         with self._lock:
             if self._engine is None:
                 from rapidocr_onnxruntime import RapidOCR
-                self._engine = RapidOCR()
+                try:
+                    self._engine = RapidOCR(intra_op_num_threads=OCR_THREADS, inter_op_num_threads=OCR_THREADS)
+                except TypeError:  # スレッド数を指定できない古い版
+                    self._engine = RapidOCR()
             return self._engine
 
     def _recognize(self, arr) -> str:
@@ -317,7 +355,7 @@ class ResultReader:
         crop = im.crop(box)
         votes: Counter = Counter()
         order: List[str] = []
-        for scale, mode in VARIANTS:
+        for i, (scale, mode) in enumerate(VARIANTS):
             c = crop.resize((crop.width * scale, crop.height * scale), Image.LANCZOS)
             if mode == "max_inv":
                 r, g, b = c.split()
@@ -329,6 +367,11 @@ class ResultReader:
                 votes[text] += 1
                 if text not in order:
                     order.append(text)
+            # 残りの前処理の票がすべて 2 位に入っても 1 位が変わらないなら、残りは読まない
+            # （最初の 2 つが同じ値なら 3 つ目は結果を変えない。読み取りの 3 分の 1 が省ける）
+            ranked = sorted(votes.values(), reverse=True) + [0, 0]
+            if ranked[0] > ranked[1] + len(VARIANTS) - 1 - i:
+                break
         if not votes:
             return None
         top = max(votes.values())
@@ -389,32 +432,36 @@ class ResultReader:
         def to_float(s: Optional[str]) -> Optional[float]:
             return float(s) if s is not None else None
 
-        judge = []
-        for i in range(len(JUDGE_LABELS)):
-            cy = JUDGE_ROW_Y0 + JUDGE_ROW_STEP * i
-            box = (JUDGE_ROW_X[0], cy - JUDGE_ROW_HALF, JUDGE_ROW_X[1], cy + JUDGE_ROW_HALF)
-            judge.append(to_int(self._read_field(im, box, "count")))
+        boxes: List[Tuple[int, int, int, int]] = []  # 数字を読んだ範囲（1920x1080 基準）
+
+        def field(box: Tuple[int, int, int, int], kind: str) -> Optional[str]:
+            boxes.append(box)
+            return self._read_field(im, box, kind)
+
+        judge = [to_int(field(_judge_box(i), "count")) for i in range(len(JUDGE_LABELS))]
         labels = self._find_ring_labels(im)
 
         def ring(key: str) -> Optional[int]:
             # 見出しが見つからなければ None（決まった位置を読むと、別の見出しの数字を拾ってしまうことがある）
-            return to_int(self._read_field(im, self._number_above(im, labels[key]), "count")) if key in labels else None
+            return to_int(field(self._number_above(im, labels[key]), "count")) if key in labels else None
 
         best_combo = ring("best_combo")
         if best_combo is None:
-            best_combo = to_int(self._read_field(im, ROI["best_combo"], "count"))
+            best_combo = to_int(field(ROI["best_combo"], "count"))
         return {
             "judge": judge,
             "ring_max100": ring("ring_max100"),
             "ring_max1_90": ring("ring_max1_90"),
             "ring_break": ring("ring_break"),
             "best_combo": best_combo,
-            "rate": to_float(self._read_field(im, ROI["rate"], "rate")),
-            "score": to_int(self._read_field(im, ROI["score"], "score")),
-            "dj_power": to_float(self._read_field(im, ROI["dj_power"], "dj_power")),
-            "dj_class_point": to_float(self._read_field(im, ROI["dj_class_point"], "dj_class_point")),
-            "speed": to_float(self._read_field(im, ROI["speed"], "speed")),
+            "rate": to_float(field(ROI["rate"], "rate")),
+            "score": to_int(field(ROI["score"], "score")),
+            "dj_power": to_float(field(ROI["dj_power"], "dj_power")),
+            "dj_class_point": to_float(field(ROI["dj_class_point"], "dj_class_point")),
+            "speed": to_float(field(ROI["speed"], "speed")),
             "new_record_band": self._band_is_new_record(im),
+            # regions_unchanged で、次に撮った画面の数字が変わっていないか（読み直す必要があるか）を確かめるのに使う
+            "read_boxes": boxes,
         }
 
 

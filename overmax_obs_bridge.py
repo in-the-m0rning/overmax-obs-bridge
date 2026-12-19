@@ -1130,8 +1130,9 @@ class PlayRecorder:
     """リザルト画面に入るたびに、画面を OCR して 1 プレイ分の記録を CSV に追記し、
     NEW RECORD ならそのリザルト画面のスクリーンショットを保存するスレッド"""
 
-    FIRST_DELAY = 0.25   # リザルト画面に入ってから最初に読むまでの待ち（秒）
-    INTERVAL = 0.5      # 読み直しの間隔（カウントアップ演出が終わるのを待つため、同じ値が 2 回続くまで読む）
+    FIRST_DELAY = 0.25   # リザルト画面に入ってから最初に撮るまでの待ち（秒）
+    INTERVAL = 0.5      # 撮り直しの間隔（カウントアップ演出が終わるのを待つため、数字が止まったと確かめられるまで撮る）
+    STILL_WAIT = 2.0    # 数字が止まるのをこの秒数まで待ってから OCR する。過ぎたら止まらなくても毎回読む（背景の演出などで画素が揺れ続けるとき）
     MAX_WAIT = 12.0     # この時間で読み切れなければ諦める
     FAILED_KEEP = 30    # 読み取りに失敗したときの画像を残す枚数
 
@@ -1176,6 +1177,13 @@ class PlayRecorder:
         candidate_key = None
         confirmed: Optional[Tuple[Dict[str, Any], str]] = None
         overmax_sig, overmax_since = None, 0.0
+        # OCR は 1 回に CPU を数秒使うので、結果の変わらない読み取りはしない（CPU 使用率がリザルト画面で跳ね上がっていた）:
+        # ・数字が止まる（前に撮った画面と STILL_BOXES の画素が同じになる）までは、カウントアップ演出の途中なので読まない
+        # ・前回の読み取りから、読んだ範囲の画素が変わっていなければ読み直さない。前回が検証に通っていれば、
+        #   同じ値を 2 回続けて読めたのと同じなので確定し、通っていなければ同じ失敗になるので画面が変わるまで待つ
+        prev_img = None
+        read_img, read_boxes, read_ok = None, None, False  # 最後に OCR した画面・読んだ範囲・検証に通ったか
+        reads = 0
         stop.wait(self.FIRST_DELAY)
         while not stop.is_set():
             snap = self.state.record_snapshot()
@@ -1184,21 +1192,43 @@ class PlayRecorder:
             last_snap = snap
             if self.reader is not None:
                 try:
-                    last_img = result_ocr.capture_game(self.window_title)
-                    reading = self.reader.read_result(last_img)
-                    ok, status, rec = result_ocr.reconcile(
-                        reading, (snap["result"] or {}).get("rate"))
+                    img = result_ocr.capture_game(self.window_title)
                 except Exception as e:  # noqa: BLE001
-                    ok, status, rec = False, f"failed:{type(e).__name__}:{e}", None
-                last_status = status
-                if ok:
-                    key = result_ocr.stable_key(rec)
-                    if key == candidate_key:
-                        confirmed = (rec, status)
-                        break
-                    candidate, candidate_key = (rec, status), key
+                    last_status, candidate_key, read_img = f"failed:{type(e).__name__}:{e}", None, None
                 else:
-                    candidate_key = None
+                    last_img = img
+                    if read_img is not None and result_ocr.regions_unchanged(read_img, img, read_boxes):
+                        if read_ok:
+                            confirmed = candidate
+                            break
+                        do_read = False
+                    else:
+                        still = prev_img is not None and result_ocr.regions_unchanged(
+                            prev_img, img, result_ocr.STILL_BOXES)
+                        do_read = still or time.time() - started >= self.STILL_WAIT
+                    prev_img = img
+                    if do_read:
+                        reads += 1
+                        read_img, read_boxes, read_ok = None, None, False
+                        try:
+                            reading = self.reader.read_result(img)
+                            ok, status, rec = result_ocr.reconcile(
+                                reading, (snap["result"] or {}).get("rate"))
+                            # 読めなかったときは、見出しを探す範囲（光の演出で隠れることがある）が変わっても読み直す
+                            read_img = img
+                            read_boxes = reading["read_boxes"] + ([] if ok else [result_ocr.RING_AREA])
+                        except Exception as e:  # noqa: BLE001
+                            ok, status, rec = False, f"failed:{type(e).__name__}:{e}", None
+                        last_status = status
+                        if ok:
+                            read_ok = True
+                            key = result_ocr.stable_key(rec)
+                            if key == candidate_key:
+                                confirmed = (rec, status)
+                                break
+                            candidate, candidate_key = (rec, status), key
+                        else:
+                            candidate_key = None
             else:
                 # OCR を使わないときは、Overmax の結果が出て 1 秒変わらなければ確定
                 r = snap["result"]
@@ -1210,6 +1240,7 @@ class PlayRecorder:
             if time.time() - started > self.MAX_WAIT:
                 break
             stop.wait(self.INTERVAL)
+        ocr_note = f"OCR {reads} 回・{time.time() - started:.1f} 秒" if self.reader is not None else ""
 
         # 読み取りが済んだ（＝カウントアップ演出が終わった）か、リザルト画面を抜けたので撮るのをやめ、保存に使う画面を選ぶ
         shot, shot_error = None, ""
@@ -1248,7 +1279,7 @@ class PlayRecorder:
         if self.writer is not None:
             path = self.writer.append(row)
             if path is not None:
-                self._log_saved(row, path, saved_img)
+                self._log_saved(row, path, saved_img, ocr_note)
         if self.shot_dir is not None and row["is_new_record"]:
             self._save_shot(shot, shot_error, row, entered_ms)
 
@@ -1313,7 +1344,7 @@ class PlayRecorder:
             row[name] = judge.get(name)
         return row
 
-    def _log_saved(self, row: Dict[str, Any], path: Path, saved_img: Optional[Path]) -> None:
+    def _log_saved(self, row: Dict[str, Any], path: Path, saved_img: Optional[Path], ocr_note: str = "") -> None:
         parts = [f"プレイ記録: {row['title']} [{row['mode']} {row['diff']}]"]
         if row["rate"] is not None:
             parts.append(f"{row['rate']}%")
@@ -1323,7 +1354,8 @@ class PlayRecorder:
             parts.append(f"BREAK {row['break']}")
         if row["dj_power"] is not None:
             parts.append(f"DJ POWER {row['dj_power']}")
-        msg = " / ".join(parts) + (" NEW RECORD" if row["is_new_record"] else "") + f"（{row['ocr_status']}）"
+        status = row["ocr_status"] + (f"、{ocr_note}" if ocr_note else "")  # OCR の回数と時間は確認用（CSV には入れない）
+        msg = " / ".join(parts) + (" NEW RECORD" if row["is_new_record"] else "") + f"（{status}）"
         if saved_img is not None:
             msg += f" 読み取り失敗時の画面: {saved_img}"
         log(msg + f" → {path.name}")

@@ -14,7 +14,7 @@ Overmax (127.0.0.1:30110, SSE GET /events + JSON-RPC POST /rpc)
 
 - Python 3.8 以降・標準ライブラリのみ（`from __future__ import annotations` で 3.8 互換を保つ。外部パッケージは追加しない）
   - 例外はプレイ記録の OCR（`result_ocr.py`）だけで、任意機能として `requirements-ocr.txt` のパッケージ（mss・Pillow・rapidocr-onnxruntime。Python 3.12 まで）を使う。パッケージが無くてもブリッジは動き、プレイ記録は Overmax から取れる列だけになる。OCR 以外の機能には外部パッケージを使わない（NEW RECORD のスクリーンショットも、mss・Pillow ではなく ctypes の GDI と zlib で撮って PNG にしている）
-- ビルド・lint・自動テストは無い。コメント・ログ・UI 文言はすべて日本語
+- ビルド・lint・自動テストは無い。Python の変更は pyright の型チェックを必ず通す（「型チェック」を参照）。コメント・ログ・UI 文言はすべて日本語
 
 ## コマンド
 
@@ -23,6 +23,7 @@ py -3 overmax_obs_bridge.py                 # 起動（start_bridge.bat も同�
 py -3 overmax_obs_bridge.py --overmax-port 30110 --no-jacket-download --no-text
 py -3 overmax_obs_bridge.py --ocr-test a.jpg # リザルト画面のスクショを OCR して、読めた値と検証結果を表示（要 requirements-ocr.txt）
 py -3 -m py_compile overmax_obs_bridge.py result_ocr.py  # 構文チェック（テストの代わり）
+npx --yes pyright                           # 型チェック（要 Node.js）。0 errors, 0 warnings にする
 build_exe.bat                               # dist\overmax_obs_bridge.exe をビルド（PyInstaller と OCR のパッケージを build\venv に入れて使う）
 curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ```
@@ -30,6 +31,13 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
 - **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く。`build_exe.bat` は `build\venv` に `requirements-ocr.txt` も入れ、`--collect-all rapidocr_onnxruntime`（パッケージ内の OCR モデルと設定ファイル）をつけて OCR ごと exe に入れる（約 100 MB）。rapidocr-onnxruntime は Python 3.8〜3.12 なので、バッチは `py -3.12`〜`-3.8` を優先して venv を作る。入れられなかったら警告を出して OCR なしでビルドし、その exe は起動時と `--ocr-test` で「この exe には OCR が入っていません」と案内する（`FROZEN` のときの分岐）。OCR 入りの exe の確認は、`--ocr-test` の出力が Python 版と一致するかで見る
 - 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
+
+## 型チェック（pyright / Pylance）
+
+- Python のファイルを変更したら、作業を終える前とコミットの前に `npx --yes pyright` を実行し、`0 errors, 0 warnings` にする。基準は `pyrightconfig.json`（`basic`、直下の `*.py`）で、VSCode の Pylance も同じファイルを読む
+- OCR のパッケージの有無で出るエラーが変わる（Pillow の型情報があるときだけ出るものがある）。`build\venv` があれば `npx --yes pyright --pythonpath build/venv/Scripts/python.exe` も実行し、両方で 0 件にする
+- エラーは動作を変えずに直す。`result_ocr` は import に失敗すると None になるので、必ず import できている箇所（`main()` の分岐で保証されている箇所）では、使う前に `assert result_ocr is not None` を書く。None になりうる箇所は assert ではなく分岐で扱う
+- `# pyright: ignore[ルール名]` は、任意のパッケージの import やパッケージの型情報の不足など、コードでは直せないものだけに使い、ルール名と理由を書く。`pyrightconfig.json` の基準を緩めたり、対象からファイルを外したりしてエラーを消さない
 
 ## アーキテクチャ（`overmax_obs_bridge.py`）
 

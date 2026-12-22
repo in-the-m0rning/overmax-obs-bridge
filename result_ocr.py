@@ -11,6 +11,9 @@ NEW RECORD のリザルト画面のスクリーンショット（grab_game / enc
 このパッケージが無くても使えます。
 """
 
+# 外部パッケージはすべて任意で、無い環境でも編集するので、エディター（Pylance）に import のエラーを出させない
+# pyright: reportMissingImports=false
+
 from __future__ import annotations
 
 import ctypes
@@ -20,7 +23,7 @@ import struct
 import threading
 import zlib
 from collections import Counter
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 REF_W, REF_H = 1920, 1080  # 読み取り位置の基準になる画面サイズ（他の解像度は拡大縮小して合わせる）
 DEFAULT_WINDOW_TITLE = "DJMAX RESPECT V"
@@ -313,7 +316,9 @@ def regions_unchanged(a, b, boxes: List[Tuple[int, int, int, int]], tol: int = P
     w, h = a.size
     for left, top, right, bottom in boxes:
         box = (left * w // REF_W, top * h // REF_H, -(-right * w // REF_W), -(-bottom * h // REF_H))  # 外側に丸める
-        if any(hi > tol for _, hi in ImageChops.difference(a.crop(box), b.crop(box)).getextrema()):
+        # RGB の画像なので、getextrema はチャンネルごとの (最小, 最大) を返す
+        extrema = cast(Tuple[Tuple[int, int], ...], ImageChops.difference(a.crop(box), b.crop(box)).getextrema())
+        if any(hi > tol for _, hi in extrema):
             return False
     return True
 
@@ -356,7 +361,8 @@ class ResultReader:
         votes: Counter = Counter()
         order: List[str] = []
         for i, (scale, mode) in enumerate(VARIANTS):
-            c = crop.resize((crop.width * scale, crop.height * scale), Image.LANCZOS)
+            c = crop.resize((crop.width * scale, crop.height * scale),
+                            Image.LANCZOS)  # pyright: ignore[reportAttributeAccessIssue]（Pillow の型情報に無いだけ）
             if mode == "max_inv":
                 r, g, b = c.split()
                 c = ImageChops.invert(ImageOps.autocontrast(
@@ -424,7 +430,7 @@ class ResultReader:
         if im.size != (REF_W, REF_H):
             if abs(im.width / im.height - REF_W / REF_H) > 0.02:
                 raise ValueError(f"画面の縦横比が 16:9 ではありません（{im.width}x{im.height}）")
-            im = im.resize((REF_W, REF_H), Image.LANCZOS)
+            im = im.resize((REF_W, REF_H), Image.LANCZOS)  # pyright: ignore[reportAttributeAccessIssue]
 
         def to_int(s: Optional[str]) -> Optional[int]:
             return int(s) if s is not None else None
@@ -499,15 +505,16 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
     mid = j[1:11]
     c190 = reading.get("ring_max1_90")
     unknown = [i for i, v in enumerate(mid) if v is None]
+    mid_sum = sum(v for v in mid if v is not None)
     if c190 is not None:
         if len(unknown) == 1:
-            value = c190 - sum(v for v in mid if v is not None)
+            value = c190 - mid_sum
             if value < 0:
                 return fail("max_1_90_sum_mismatch")
             j[1 + unknown[0]] = value
             inferred.append(JUDGE_LABELS[1 + unknown[0]])
-        elif not unknown and sum(mid) != c190:
-            return fail(f"max_1_90_sum_mismatch({sum(mid)}!={c190})")
+        elif not unknown and mid_sum != c190:
+            return fail(f"max_1_90_sum_mismatch({mid_sum}!={c190})")
 
     missing = [JUDGE_LABELS[i] for i, v in enumerate(j) if v is None]
     if missing:
@@ -516,7 +523,8 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
         if reading.get(name) is None:
             return fail(f"unreadable:{name}")
 
-    total = sum(j)
+    counts = [v for v in j if v is not None]  # 上の missing の確認で、None が残っていないと分かっている
+    total = sum(counts)
     rate, score, best_combo = reading["rate"], reading["score"], reading["best_combo"]
     if total <= 0:
         return fail("no_notes")
@@ -527,7 +535,7 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
     # BEST COMBO は判定の合計を超えることがある（実測: 判定 1226 件で 1386）ので、上限では検証しない
 
     warnings: List[str] = []
-    weighted = sum(w * n for w, n in zip(JUDGE_WEIGHTS, j))
+    weighted = sum(w * n for w, n in zip(JUDGE_WEIGHTS, counts))
     if abs(weighted / total - rate) > 0.011:
         warnings.append("rate_formula")
     if abs(weighted * 10000 // total - score) > 1:
@@ -540,7 +548,7 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
         status += ";inferred=" + "+".join(inferred)
     record = {
         "rate": rate, "score": score, "best_combo": best_combo, "total_notes": total,
-        "judge": dict(zip(JUDGE_LABELS, j)),
+        "judge": dict(zip(JUDGE_LABELS, counts)),
         "dj_power": reading.get("dj_power"),
         "dj_class_point": reading.get("dj_class_point"),
         "speed": reading.get("speed"),

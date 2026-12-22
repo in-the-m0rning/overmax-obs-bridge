@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
 import os
 import re
@@ -151,9 +152,11 @@ def make_output_safe() -> None:
     """出力をファイルやパイプにリダイレクトすると文字コードが cp932 などになり、⚙ のような文字で print が
     例外を出す（ログを出したスレッドごと止まり、Overmax に再接続しなくなる）。表せない文字は ? にして出力を続ける"""
     for stream in (sys.stdout, sys.stderr):
+        if not isinstance(stream, io.TextIOWrapper):  # 出力先が無い（None）・reconfigure の無いストリーム
+            continue
         try:
             stream.reconfigure(errors="replace")
-        except (AttributeError, ValueError, OSError):  # 出力先が無い（None）・reconfigure の無いストリーム
+        except (ValueError, OSError):
             pass
 
 
@@ -870,10 +873,10 @@ class OvermaxClient:
     def _keep_previous_best(self, song: Dict[str, Any]) -> None:
         """リザルト画面で読んだ rate は「今回の結果」なので、自己ベスト欄には入れない"""
         cur = self.state.current_song()
-        same = chart_key(cur) == chart_key(song)
-        song["best_rate"] = cur.get("best_rate") if same else None
-        song["is_max_combo"] = bool(cur.get("is_max_combo")) if same else False
-        song["best_known"] = bool(cur.get("best_known")) if same else False
+        prev = cur if cur and chart_key(cur) == chart_key(song) else {}  # 別の譜面なら引き継がない
+        song["best_rate"] = prev.get("best_rate")
+        song["is_max_combo"] = bool(prev.get("is_max_combo"))
+        song["best_known"] = bool(prev.get("best_known"))
 
     def _record_result(self, ctx: Dict[str, Any], overmax_pb: Optional[bool]) -> None:
         rate = ctx.get("rate")
@@ -1098,6 +1101,7 @@ class ResultShooter:
         return self
 
     def _run(self) -> None:
+        assert result_ocr is not None  # result_ocr が無いときは撮らない（main で shot_dir を None にしている）
         started = time.time()
         while not self._done.is_set() and time.time() - started < self.MAX_WAIT:
             snap = self.state.record_snapshot()
@@ -1182,7 +1186,7 @@ class PlayRecorder:
         # ・前回の読み取りから、読んだ範囲の画素が変わっていなければ読み直さない。前回が検証に通っていれば、
         #   同じ値を 2 回続けて読めたのと同じなので確定し、通っていなければ同じ失敗になるので画面が変わるまで待つ
         prev_img = None
-        read_img, read_boxes, read_ok = None, None, False  # 最後に OCR した画面・読んだ範囲・検証に通ったか
+        read_img, read_boxes, read_ok = None, [], False  # 最後に OCR した画面・読んだ範囲・検証に通ったか
         reads = 0
         stop.wait(self.FIRST_DELAY)
         while not stop.is_set():
@@ -1191,6 +1195,7 @@ class PlayRecorder:
                 break  # リザルト画面を抜けた（次のプレイが始まった）
             last_snap = snap
             if self.reader is not None:
+                assert result_ocr is not None  # reader は result_ocr.ResultReader なので、必ず import できている
                 try:
                     img = result_ocr.capture_game(self.window_title)
                 except Exception as e:  # noqa: BLE001
@@ -1209,7 +1214,7 @@ class PlayRecorder:
                     prev_img = img
                     if do_read:
                         reads += 1
-                        read_img, read_boxes, read_ok = None, None, False
+                        read_img, read_boxes, read_ok = None, [], False
                         try:
                             reading = self.reader.read_result(img)
                             ok, status, rec = result_ocr.reconcile(
@@ -1220,7 +1225,7 @@ class PlayRecorder:
                         except Exception as e:  # noqa: BLE001
                             ok, status, rec = False, f"failed:{type(e).__name__}:{e}", None
                         last_status = status
-                        if ok:
+                        if ok and rec is not None:  # rec が None になるのは ok が False のときだけ
                             read_ok = True
                             key = result_ocr.stable_key(rec)
                             if key == candidate_key:
@@ -1288,6 +1293,7 @@ class PlayRecorder:
         if shot is None:
             log(f"NEW RECORD のリザルト画面は保存できませんでした（{why}）")
             return
+        assert self.shot_dir is not None and result_ocr is not None  # shot があるのは、この 2 つがあるときだけ
         stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime((entered_ms or time.time() * 1000) / 1000))
         name = "_".join(str(v) for v in (stamp, filename_part(row["title"] or ""), row["mode"], row["diff"],
                                          row["rate"]) if v)
@@ -1848,7 +1854,7 @@ def run_ocr_test(image_path: str) -> int:
     if not ok:
         print(f"OCR を使えません（{why}）\n  py -3 -m pip install -r requirements-ocr.txt")
         return 1
-    from PIL import Image
+    from PIL import Image  # pyright: ignore[reportMissingImports]（任意のパッケージ。上の available() で確認済み）
     try:
         im = Image.open(image_path).convert("RGB")
     except OSError as e:

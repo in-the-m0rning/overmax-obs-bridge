@@ -8,7 +8,7 @@ bridge_events.log*
 play_records*.csv
 ocr_failed/
 screenshots/
-genre_image/
+pictures/
 
 # ブリッジの設定（PC ごとのパスを書く。無ければ起動時にひな形が作られる）
 bridge.ini

@@ -85,7 +85,8 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - この欄は、MAX COMBO なら見出しの左に王冠のマークがつき、見出しの地が緑（`#48eeab`）になります。PERFECT PLAY（100.00%）なら赤（`#ff043c`）です。リザルト画面の RATE も同じです
 - 見出しタグは選曲画面では CHOOSING、プレイ中は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD!（色が変わって揺れる）になります
 - 見出しタグのフォントは Bauhaus 93 です（Microsoft Office などで Windows に入るフォント。インストールされていなければ Archivo Black で表示されます）。DJ CLASS パネルのタグも同じです
-- プレイ中かどうかは、Overmax がプレイ画面を認識したときにすぐ切り替えます。プレイ画面を認識できなかったプレイでも、選曲画面から画面認識が途切れて 60 秒たつと NOW PLAYING になります（`--select-grace` で変更）。選曲画面でも認識が数十秒途切れることがあるので、短くしすぎると選曲中に見出しが切り替わります
+- NOW PLAYING には、Overmax がプレイ画面を認識したときに切り替わります。ゲーム以外のウィンドウを操作しているあいだは Overmax の画面認識が止まりますが、見出しは最後に認識した画面のままです。ブリッジを起動してからまだ画面を認識していないときは CHOOSING になります
+- プレイ中も CHOOSING のままになる（Overmax がプレイ画面を認識できない）環境では、`--select-grace 60` をつけると、選曲画面から画面認識が途切れて 60 秒たったときに NOW PLAYING にします。ただし、選曲画面のまま 60 秒以上ほかのウィンドウを操作したときも NOW PLAYING になります
 - 下の段が入りきらない譜面では、余白と文字を自動で少し詰めます
 - レイアウトの BEST / DJ POWER 欄は使わず、その場所を曲名の表示に回しています（DJ POWER は Overmax から取得できないため）
 - 曲を選ぶ前は「選曲中…」と表示します
@@ -368,7 +369,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `--no-text` | テキスト・画像ファイルを出力しない |
 | `--no-jacket-download` | ジャケットをネットから取得しない |
 | `--jacket-url URL` | ジャケットの取得元（`{song_id}` が曲 ID に置き換わる） |
-| `--select-grace 秒` | 選曲画面から画面認識が途切れてこの秒数たったらプレイ中（NOW PLAYING）とみなす。0 でしない（既定 60） |
+| `--select-grace 秒` | 選曲画面から画面認識が途切れてこの秒数たったらプレイ中（NOW PLAYING）とみなす。0 でしない（既定 0） |
 | `--no-event-log` | 受信したイベントを `bridge_events.log` に記録しない |
 | `--records-csv PATH` | プレイ記録の CSV の保存先（既定 `play_records.csv`） |
 | `--no-record` | プレイ記録を保存しない |

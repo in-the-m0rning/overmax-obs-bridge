@@ -438,9 +438,10 @@ def start_overmax_if_needed(args: argparse.Namespace) -> bool:
 CHART_KEYS = ("song_id", "mode", "diff")
 SELECT_SCENES = ("Freestyle", "Online", "OpenMatch", "LadderMatch")
 PLAY_SCENES = ("Gameplay", "Paused")
-# 選曲画面から Unknown がこの秒数続いたらプレイ中とみなす（プレイ画面を認識できなかったときの保険）。
-# 選曲画面でも 10〜60 秒ほど認識が途切れることがあるので、短くすると選曲中に見出しが切り替わってしまう
-DEFAULT_SELECT_GRACE = 60.0
+# 選曲画面から Unknown がこの秒数続いたらプレイ中とみなす（プレイ画面を認識できない環境向け。0 でしない）。
+# Overmax はゲームのウィンドウが非アクティブになると Unknown を送ってキャプチャを止めるので、有効にすると、
+# 選曲画面のまま OBS やブラウザを操作しているだけでプレイ中になってしまう。そのため既定では使わない
+DEFAULT_SELECT_GRACE = 0.0
 
 
 def chart_key(d: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
@@ -529,8 +530,8 @@ class BridgeState:
             return "select"
         if self.scene in PLAY_SCENES:
             return "play"
-        # Unknown: プレイ画面を認識できなかったプレイは、プレイ中もずっと Unknown になる。
-        # 選曲画面の途切れと見分けるため、一定時間続いたらプレイ中とみなす（select_grace が 0 ならしない）
+        # Unknown: ゲームのウィンドウが非アクティブなだけのことが多いので、最後に認識できた画面のままとみなす。
+        # select_grace が 0 より大きいときだけ、選曲画面から一定時間続いたらプレイ中とみなす
         if self.display_scene in SELECT_SCENES:
             if self.select_grace > 0 and self._now() - self.scene_since >= self.select_grace:
                 return "play"
@@ -551,7 +552,7 @@ class BridgeState:
         return True
 
     def update_phase(self) -> None:
-        """時間の経過だけで変わる phase（Unknown が続いたらプレイ中）を反映する。定期的に呼ぶ"""
+        """時間の経過だけで変わる phase（select_grace が有効なとき、Unknown が続いたらプレイ中）を反映する。定期的に呼ぶ"""
         with self._lock:
             if self._update_phase_locked():
                 self._touch()

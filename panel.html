@@ -256,11 +256,13 @@
 
   function render(st) {
     const s = st.song;
+    // 選曲中かどうかはブリッジの phase で判断する。まだ一度も画面を認識していない（unknown）ときも、プレイ中とは限らないので CHOOSING にする
+    const sceneTag = st.phase === "select" || st.phase === "unknown" ? "CHOOSING" : "NOW PLAYING";
     setStatus(!st.connected ? "Overmax 未接続" : (!s ? "楽曲を検出待ち" : ""));
 
     if (!s) {
       document.body.classList.add("idle");
-      $("tag").textContent = st.phase === "select" ? "CHOOSING" : "NOW PLAYING";
+      $("tag").textContent = sceneTag;
       $("tag").classList.remove("pb");
       $("pack").textContent = "";
       paint($("pack"), "dlc", null);
@@ -275,14 +277,13 @@
     document.body.classList.remove("idle");
 
     // タグ: 選曲中は CHOOSING、プレイ中は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD（色が変わって揺れる）
-    // 選曲中かどうかはブリッジの phase で判断する（プレイ画面を認識できない環境でも、Unknown が続けばプレイ中になる）
     const r = st.result;
     // 画面認識が一瞬 Unknown になっても、最後に認識した画面（display_scene）で判断する
     const inResult = String(st.display_scene || st.scene || "").startsWith("Result");
     const showResult = opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff;
     // RATE が 80% 未満のプレイは Overmax が結果を送らないので、リザルト画面にいるだけで見出しを RESULT にする
     const resultNoData = opt.result && inResult && !showResult;
-    $("tag").textContent = showResult ? (r.is_pb ? "NEW RECORD!" : "RESULT") : (resultNoData ? "RESULT" : (st.phase === "select" ? "CHOOSING" : "NOW PLAYING"));
+    $("tag").textContent = showResult ? (r.is_pb ? "NEW RECORD!" : "RESULT") : (resultNoData ? "RESULT" : sceneTag);
     $("tag").classList.toggle("pb", !!(showResult && r.is_pb));
 
     $("pack").textContent = s.dlc_name || s.dlc || "";

@@ -22,7 +22,7 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 ## セットアップ
 
 1. Overmax の ⚙ →「詳細」→「配信・外部アプリ連携」で「リアルタイムデータ共有を有効化」をオンにする（ポートは既定の 30110 のままで OK）
-2. `start_bridge.bat`（exe 版は `overmax_obs_bridge.exe`）を実行する（「Overmax に接続しました」と出れば成功）。`--overmax-dir` を指定しておくと、Overmax が起動していないときはブリッジが起動します（→「[Overmax を一緒に起動する](#overmax-を一緒に起動する)」）
+2. `start_bridge.bat`（exe 版は `overmax_obs_bridge.exe`）を実行する（「Overmax に接続しました」と出れば成功）。`bridge.ini` に Overmax の場所を書いておくと、Overmax が起動していないときはブリッジが起動します（→「[Overmax を一緒に起動する](#overmax-を一緒に起動する)」）
 3. OBS でソースを追加する
 
 | 表示したいもの | OBS のソース | 設定 |
@@ -44,7 +44,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
 - `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` / `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
-- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
+- `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。Overmax の場所を書く設定ファイル `bridge.ini` も、最初に起動したときに exe と同じフォルダに作られます。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
 
@@ -52,13 +52,19 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ブリッジを起動したときに Overmax が起動していなければ、ブリッジが Overmax（`overmax.exe`）を起動します。
 
-- `overmax.exe` の場所は自動では分からないので、`--overmax-dir` に `overmax.exe` のあるフォルダを指定します。exe 版はショートカットのリンク先の後ろに、`start_bridge.bat` はコマンドの後ろに付けます
+1. ブリッジを一度起動すると、ブリッジ（exe 版は exe）と同じフォルダに `bridge.ini` ができます
+2. `bridge.ini` をメモ帳などで開き、`overmax_dir` に `overmax.exe` のあるフォルダを書いて、UTF-8 で保存します（メモ帳の既定の保存で OK）
 
-  ```text
-  overmax_obs_bridge.exe --overmax-dir "D:\Games\overmax"
-  ```
+   ```ini
+   [bridge]
+   overmax_dir = D:\Games\overmax
+   ```
 
-  `--overmax-dir` を指定しないときは、`%LOCALAPPDATA%\Overmax` とブリッジと同じフォルダに `overmax.exe` があれば、それを起動します
+3. ブリッジを起動し直します。`Overmax を起動しました: …` と出れば成功です
+
+- パスの `\` はそのまま書きます。エクスプローラーで `overmax.exe` を右クリックし、「パスのコピー」で得た `"D:\Games\overmax\overmax.exe"` をそのまま貼り付けてもかまいません
+- `overmax_dir` が空のときは、`%LOCALAPPDATA%\Overmax` とブリッジと同じフォルダに `overmax.exe` があれば、それを起動します
+- `--overmax-dir` を付けて起動したときは、`bridge.ini` より優先します（このとき `bridge.ini` は読まず、作りもしません）
 - Overmax がすでに起動していれば何もしません（二重に起動しません）。ブリッジを閉じても、起動した Overmax は終了しません
 - Overmax を起動したあと、接続できるまで 30 秒は「Overmax に接続できません」を出さずに待ちます（Overmax は起動時に更新を確かめるため、すぐには接続できません）
 - 起動させたくないときは `--no-overmax-launch` を付けます
@@ -83,7 +89,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - 下の段が入りきらない譜面では、余白と文字を自動で少し詰めます
 - レイアウトの BEST / DJ POWER 欄は使わず、その場所を曲名の表示に回しています（DJ POWER は Overmax から取得できないため）
 - 曲を選ぶ前は「選曲中…」と表示します
-- 収録パック名は省略せずに表示します（例: `VE5` → `V EXTENSION 5`、`TQ` → `TECHNIKA TUNE & Q`）。名前はブリッジに入っている対応表から決めます。対応表に無い新しいパックは Overmax の `cache/dlcs.json` の名前を使い（ポータブル版の Overmax では `--overmax-dir` の指定が必要）、それも見つからなければ DLC コードを表示します
+- 収録パック名は省略せずに表示します（例: `VE5` → `V EXTENSION 5`、`TQ` → `TECHNIKA TUNE & Q`）。名前はブリッジに入っている対応表から決めます。対応表に無い新しいパックは Overmax の `cache/dlcs.json` の名前を使い（ポータブル版の Overmax では `bridge.ini` の [`overmax_dir`](#overmax-を一緒に起動する) の設定が必要）、それも見つからなければ DLC コードを表示します
 
 | パラメータ | 内容 |
 | --- | --- |
@@ -354,7 +360,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 
 | オプション | 内容 |
 | --- | --- |
-| `--overmax-dir DIR` | overmax.exe のあるフォルダ。省略時は `%LOCALAPPDATA%\Overmax` などを自動探索。Overmax が起動していなければ、ここの overmax.exe を起動する（→「[Overmax を一緒に起動する](#overmax-を一緒に起動する)」） |
+| `--overmax-dir DIR` | overmax.exe のあるフォルダ（`bridge.ini` の `overmax_dir` より優先）。どちらも無ければ `%LOCALAPPDATA%\Overmax` などを自動探索。Overmax が起動していなければ、ここの overmax.exe を起動する（→「[Overmax を一緒に起動する](#overmax-を一緒に起動する)」） |
 | `--no-overmax-launch` | Overmax が起動していなくても、ブリッジから起動しない |
 | `--overmax-port N` | Overmax の IPC ポートを直接指定 |
 | `--port N` | ブリッジの待ち受けポート（既定 30250） |

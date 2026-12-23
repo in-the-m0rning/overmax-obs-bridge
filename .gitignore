@@ -10,6 +10,9 @@ ocr_failed/
 screenshots/
 genre_image/
 
+# ブリッジの設定（PC ごとのパスを書く。無ければ起動時にひな形が作られる）
+bridge.ini
+
 # DJ CLASS の設定（トークンを書くことがあるので commit しない。見本は varchive.example.json）
 varchive.json
 

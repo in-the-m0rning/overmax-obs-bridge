@@ -29,13 +29,16 @@ HTML と JSON を配信することでその問題を回避します。
 
 使い方:
   python overmax_obs_bridge.py
-  python overmax_obs_bridge.py --overmax-dir "D:\\Games\\overmax"   # ポータブル版の場所（Overmax が起動していなければ起動する）
   python overmax_obs_bridge.py --overmax-port 30110                  # ポートを直接指定
+
+設定ファイル: bridge.ini（無ければ起動時にひな形を作る）の overmax_dir に overmax.exe のあるフォルダを書くと、
+              Overmax が起動していないときにブリッジが起動する
 """
 
 from __future__ import annotations
 
 import argparse
+import configparser
 import csv
 import io
 import json
@@ -62,6 +65,7 @@ PROTOCOL_ID = "overmax-ipc/1"
 DEFAULT_OVERMAX_PORT = 30110
 DEFAULT_BRIDGE_PORT = 30250
 OVERMAX_EXE_NAME = "overmax.exe"
+BRIDGE_CONFIG_NAME = "bridge.ini"        # Overmax の場所を書く設定ファイル。SCRIPT_DIR に置く（無ければひな形を作る）
 # ブリッジが Overmax を起動したあと、この秒数は「接続できません」の警告を出さずに待つ（Overmax は起動時に更新を確かめる）
 OVERMAX_START_WAIT = 30.0
 # 楽曲情報（RPC get_song_info）を取得できなかったときの再試行の間隔（秒）。失敗のたびに倍にし、上限で止める
@@ -163,6 +167,48 @@ def make_output_safe() -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 # Overmax エンドポイントの解決
 # ─────────────────────────────────────────────────────────────────────────────
+
+BRIDGE_CONFIG_TEMPLATE = """\
+; Overmax → OBS ブリッジの設定ファイル（UTF-8 で保存。変更はブリッジを起動し直すと反映されます）
+
+[bridge]
+; overmax.exe のあるフォルダ。ブリッジの起動時に Overmax が起動していなければ、ここの overmax.exe を起動します。
+; 例: overmax_dir = D:\\Games\\overmax
+overmax_dir =
+"""
+
+
+def load_bridge_config(path: Path) -> Dict[str, str]:
+    """bridge.ini の [bridge] の内容を返す。無ければひな形を作る。
+
+    Windows のパスの \\ をそのまま書けるよう、JSON ではなく INI にしている（% も展開しないよう interpolation は使わない）"""
+    try:
+        text = path.read_text(encoding="utf-8-sig")  # メモ帳で保存すると BOM がつくことがある
+    except FileNotFoundError:
+        if atomic_write(path, BRIDGE_CONFIG_TEMPLATE):
+            log(f"設定ファイルを作りました: {path}")
+        return {}
+    except (OSError, UnicodeDecodeError) as e:
+        log(f"{path} を読み込めません（UTF-8 で保存されているか確認してください）: {e}")
+        return {}
+    ini = configparser.ConfigParser(delimiters=("=",), interpolation=None)
+    try:
+        ini.read_string(text)
+    except configparser.Error as e:
+        log(f"{path} の書き方に誤りがあるので使いません: {e}")
+        return {}
+    return dict(ini["bridge"]) if ini.has_section("bridge") else {}
+
+
+def clean_overmax_dir(value: str) -> Optional[str]:
+    """設定ファイルに書かれた Overmax の場所をフォルダのパスにそろえる（空なら None）。
+    エクスプローラーの「パスのコピー」は overmax.exe 自体のパスを " で囲んだ形になるので、それも受け付ける"""
+    value = os.path.expandvars(value.strip().strip('"').strip())
+    if not value:
+        return None
+    path = SCRIPT_DIR / value  # 絶対パスならそのまま、相対パスなら設定ファイルのあるフォルダから
+    return str(path.parent if path.name.lower() == OVERMAX_EXE_NAME else path)
+
 
 def overmax_dirs(overmax_dir: Optional[str]) -> list:
     """Overmax のフォルダの候補（ポータブル版・インストール版の両方）。先にあるものほど優先"""
@@ -322,7 +368,7 @@ def process_running(image_name: str) -> Optional[bool]:
 
 
 def find_overmax_exe(overmax_dir: Optional[str]) -> Optional[Path]:
-    """overmax.exe の場所。--overmax-dir、%LOCALAPPDATA%\\Overmax、ブリッジと同じフォルダなどの順に探す"""
+    """overmax.exe の場所。bridge.ini の overmax_dir（--overmax-dir）、%LOCALAPPDATA%\\Overmax、ブリッジと同じフォルダなどの順に探す"""
     for d in overmax_dirs(overmax_dir):
         exe = d / OVERMAX_EXE_NAME
         if exe.is_file():
@@ -370,9 +416,11 @@ def start_overmax_if_needed(args: argparse.Namespace) -> bool:
         return False
     exe = find_overmax_exe(args.overmax_dir)
     if exe is None:
-        where = f"--overmax-dir（{args.overmax_dir}）" if args.overmax_dir else "自動探索したフォルダ"
+        where = f"指定されたフォルダ（{args.overmax_dir}）" if args.overmax_dir else "自動探索したフォルダ"
         log(f"Overmax が起動していません。{where}に {OVERMAX_EXE_NAME} が無いので、ブリッジからは起動しません")
-        log(f"  → --overmax-dir に {OVERMAX_EXE_NAME} のあるフォルダを指定すると、ブリッジの起動時に Overmax も起動します")
+        config = SCRIPT_DIR / BRIDGE_CONFIG_NAME
+        log(f"  → フォルダの指定（{config} の overmax_dir か --overmax-dir）を確かめてください" if args.overmax_dir else
+            f"  → {config} の overmax_dir に {OVERMAX_EXE_NAME} のあるフォルダを書くと、ブリッジの起動時に Overmax も起動します")
         return False
     try:
         launch_overmax(exe)
@@ -1878,8 +1926,8 @@ def run_ocr_test(image_path: str) -> int:
 def main() -> int:
     make_output_safe()
     ap = argparse.ArgumentParser(description="Overmax の楽曲情報を OBS に表示するためのブリッジ")
-    ap.add_argument("--overmax-dir", help="overmax.exe のあるフォルダ（ポータブル版）。"
-                    "省略時は %%LOCALAPPDATA%%\\Overmax などを自動探索。"
+    ap.add_argument("--overmax-dir", help=f"overmax.exe のあるフォルダ（{BRIDGE_CONFIG_NAME} の overmax_dir より優先）。"
+                    "どちらも無ければ %%LOCALAPPDATA%%\\Overmax などを自動探索。"
                     "Overmax が起動していなければ、ここの overmax.exe を起動する")
     ap.add_argument("--no-overmax-launch", action="store_true",
                     help="Overmax が起動していなくても、ブリッジから起動しない")
@@ -1925,6 +1973,9 @@ def main() -> int:
 
     if args.ocr_test:
         return run_ocr_test(args.ocr_test)
+
+    if not args.overmax_dir:
+        args.overmax_dir = clean_overmax_dir(load_bridge_config(SCRIPT_DIR / BRIDGE_CONFIG_NAME).get("overmax_dir", ""))
 
     state = BridgeState(select_grace=args.select_grace)
     stop = threading.Event()

@@ -23,11 +23,11 @@
     best=0                       自己ベスト（BEST）欄を出さない（リザルト画面の RATE は出る）
     result=0                     リザルト画面で結果を表示しない
     jacket=0                     ジャケット画像を表示しない
-    colors=0                     収録DLC・ボタン数・難易度・BEST 欄の見出しを色分けしない（アクセント色 1 色と枠線の表示。王冠は出る）
+    colors=0                     収録DLC・ボタン数・難易度を色分けしない（アクセント色 1 色と枠線の表示）
     debug=1                      未接続・未検出のときに状態を表示
 
   収録DLC・ボタン数・難易度の色は colors.css で変更できます（overlay.html・panel.html と共通）。
-  BEST / RATE 欄の見出しは MAX COMBO なら --best-mc、PERFECT PLAY（100.00%）なら --best-pp の色になり、王冠のマークがつきます。
+  MAX COMBO と PERFECT PLAY（100.00%）のときは、BEST / RATE 欄の左にゲームと同じ見た目のマークが出ます（画像は colors.css の --mark）。
 -->
 <link rel="stylesheet" href="/colors.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -123,15 +123,17 @@
     border: 3px solid var(--ink); background: var(--well); box-shadow: 4px 4px 0 0 var(--line); white-space: nowrap;
   }
   #best .h {
-    display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 0 10px;
+    display: flex; align-items: center; padding: 0 10px;
     background: var(--line); color: var(--ink);
     font-size: 18px; font-weight: 700; line-height: 1; letter-spacing: .08em;
   }
-  /* MAX COMBO の王冠（見出しの左）。色は見出しの文字色（currentColor）と同じ */
-  #best-crown { width: 24px; height: 20px; flex: 0 0 auto; fill: currentColor; }
-  #best:not(.crown) #best-crown { display: none; }
   #best .v { display: flex; align-items: center; padding: 0 14px; font-size: 34px; font-weight: 700; line-height: 1; }
-  body.no-best #best { display: none; }
+
+  /* MAX COMBO / PERFECT PLAY のマーク（BEST 欄の左）。画像は colors.css が data-best から --mark に入れる。
+     段より背が高いので、上下にはみ出させて段の高さを変えない */
+  #mark { flex: 0 0 auto; width: 67px; height: 76px; margin: -8px 6px 0 0; background: var(--mark) center / contain no-repeat; }
+  #mark:not([data-best]) { display: none; }
+  body.no-best :is(#best, #mark) { display: none; }
 
   /* 色分け: colors.css が data-* 属性から --c を決める。属性が無いとき（colors=0）は上の見た目のまま。
      文字色は JS（ink）が地の明るさに合わせて黒か白にする */
@@ -139,8 +141,6 @@
     background: var(--c, var(--accent)); color: var(--ink);
     border-color: var(--ink); box-shadow: 4px 4px 0 0 var(--line);
   }
-  /* BEST（リザルト画面では RATE）が MAX COMBO / PERFECT PLAY のときは、見出しの地をその色にする */
-  #best[data-best] .h { background: var(--c); }
 
   /* 下の段が入りきらない譜面だけ、段階的に詰める（fitChart） */
   .chart.tight { gap: 10px; }
@@ -150,7 +150,7 @@
   .chart.tight #floor { margin-left: 5px; font-size: 20px; }
 
   /* 曲が未検出のとき */
-  body.idle .chart > *, body.idle #best { visibility: hidden; }
+  body.idle .chart > *, body.idle #lower > * { visibility: hidden; }
   #title.idle { font-weight: 700; color: var(--sub); }
 
   #status { position: absolute; right: 8px; bottom: 4px; font-size: 14px; color: var(--sub); display: none; }
@@ -176,7 +176,8 @@
       </div>
     </div>
     <div id="lower">
-      <span id="best"><span class="h"><svg id="best-crown" viewBox="0 0 24 20" aria-hidden="true"><circle cx="2.2" cy="5" r="2"/><circle cx="12" cy="2.2" r="2"/><circle cx="21.8" cy="5" r="2"/><path d="M2.6 6.4 7.4 10.6 12 4 16.6 10.6 21.4 6.4 19.6 15.2H4.4Z"/><rect x="4.4" y="16.6" width="15.2" height="3"/></svg><span id="best-label">BEST</span></span><span class="v" id="best-value"></span></span>
+      <span id="mark"></span>
+      <span id="best"><span class="h"><span id="best-label">BEST</span></span><span class="v" id="best-value"></span></span>
     </div>
     <div id="status"></div>
   </div>
@@ -323,8 +324,8 @@
     $("lv").textContent = s.level != null ? "Lv. " + s.level : "";
     $("floor").textContent = s.floor_name ? "(" + s.floor_name + ")" : "";
 
-    // 下の段の右端: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO なら見出しの左に王冠
-    let shown = null;  // 色分けと王冠に使う、表示中の値と MAX COMBO かどうか
+    // 下の段の右端: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO / PERFECT PLAY なら左にマーク
+    let shown = null;  // マークを決めるのに使う、表示中の値と MAX COMBO かどうか
     if (showResult) {
       shown = { rate: r.rate, mc: r.is_max_combo };
       $("best-label").textContent = "RATE";
@@ -339,12 +340,9 @@
       $("best-value").textContent = pct(s.best_rate);
     }
     document.body.classList.toggle("no-best", !showResult && !resultNoData && !opt.best);
-    // 100.00% は PERFECT PLAY（pp）、MAX COMBO は mc。見出しの地の色は colors.css の --best-pp / --best-mc
+    // 100.00% は PERFECT PLAY（pp）、MAX COMBO は mc。マークの画像は colors.css
     const kind = !shown || typeof shown.rate !== "number" ? "" : (shown.rate >= 99.995 ? "pp" : (shown.mc ? "mc" : ""));
-    const bestBox = $("best");
-    bestBox.classList.toggle("crown", kind !== "");  // PERFECT PLAY も MAX COMBO なので王冠を出す
-    if (opt.colors && kind) bestBox.dataset.best = kind; else delete bestBox.dataset.best;
-    ink(bestBox.querySelector(".h"));  // 見出しの文字色（と王冠の色）を地の色に合わせて黒か白に
+    if (kind) $("mark").dataset.best = kind; else delete $("mark").dataset.best;
 
     setJacket(s.song_id);
     const key = [s.song_id, s.mode, s.diff].join("|");

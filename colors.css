@@ -3,10 +3,11 @@
 
   ボタン数・難易度・収録DLC のバッジの色を決めます。
   色を書き換えて保存し、OBS でソースを右クリック→「更新」すると反映されます。
-  文字の色（黒か白）は、地の色の明るさに合わせて自動で切り替わります。
+  ボタン数・難易度の文字の色（黒か白）は、地の色の明るさに合わせて自動で切り替わります。
 
   仕組み: HTML 側は data-mode="8B"・data-diff="MX"・data-dlc="VE3" のように値だけをつけ、
   ここの規則で --c（バッジの色）を決めます。同じ強さの規則は、後に書いたものが優先されます。
+  収録DLC はゲームの表示に合わせたバッジなので、色だけでなく形と柄もここで決めます。
 */
 
 :root {
@@ -84,65 +85,103 @@
 [data-diff="SC"] { --c: var(--diff-sc); }
 
 /* ── 収録DLC（パックごと。値は V-Archive の DLC コード） ───────
-   DLC コードは http://127.0.0.1:30250/state.json の "dlc" で確認できます。 */
+   ゲームの表示に合わせた 2 種類のバッジ。DLC コードは http://127.0.0.1:30250/state.json の "dlc" で確認できます。
+     タグ … コラボと PLI。選曲画面のジャケットで BPM の下に出る作品名（黒地に、作品の色の枠と文字）
+     帯   … オリジナルDLC。選曲画面の上に並ぶパック名のタブ（右端が斜めで、パックごとの柄）
+   高さは各 HTML が --dlc-h で決め、文字や余白はその高さに比例します。
 
-/* 下のどれにも当たらないパック（新しい DLC など）*/
-[data-dlc] { --c: #888888; }
+   新しいパックを足すとき（どちらも 1 色なら --c だけでよい）
+     コラボ・PLI:    [data-dlc="コード"] { --c: #RRGGBB; } を 1 行足す
+     オリジナルDLC:  上に加えて、下の「帯」の一覧にコードを足す（VE・VL・VS で始まるコードは足さなくてよい）
+   グラデーションや柄にするとき
+     --dlc-line  タグの枠      --dlc-text  タグの文字（省略すると枠と同じ）
+     --dlc-art   帯の地        --dlc-ink   帯の文字色（省略すると黒） */
 
-/* DJMAX のパック: 選曲画面でジャケットの右にある帯の色（Overmax の実測値）
-   https://github.com/orphera/overmax/blob/main/docs/plans/2026-07-21-category-band-analysis-and-detection-spec.md */
-[data-dlc="R"]    { --c: #FDD24F; }  /* RESPECT */
-[data-dlc="RV"]   { --c: #FDD24F; }  /* RESPECT V（ゲームでも RESPECT と同じ色） */
-[data-dlc="CP"]   { --c: #F8B40F; }  /* CLEAR PASS */
-[data-dlc="P1"]   { --c: #28DBF9; }  /* PORTABLE 1 */
-[data-dlc="P2"]   { --c: #FC4F7F; }  /* PORTABLE 2 */
-[data-dlc="P3"]   { --c: #DC8716; }  /* PORTABLE 3 */
-[data-dlc="TR"]   { --c: #7481FC; }  /* TRILOGY */
-[data-dlc="CE"]   { --c: #FEFDF2; }  /* CLAZZIQUAI EDITION */
-[data-dlc="BS"]   { --c: #E00406; }  /* BLACK SQUARE */
-[data-dlc="ES"]   { --c: #38D93A; }  /* EMOTIONAL SENSE */
-[data-dlc="T1"]   { --c: #E223C7; }  /* TECHNIKA 1 */
-[data-dlc="T2"]   { --c: #C75315; }  /* TECHNIKA 2 */
-[data-dlc="T3"]   { --c: #598AF0; }  /* TECHNIKA 3 */
-[data-dlc="TQ"]   { --c: #18D22E; }  /* TECHNIKA TUNE & Q */
-[data-dlc="VE"]   { --c: #FB7F41; }  /* V EXTENSION */
-[data-dlc="VE2"]  { --c: #EC8D61; }  /* V EXTENSION 2 */
-[data-dlc="VE3"]  { --c: #9E51F6; }  /* V EXTENSION 3 */
-[data-dlc="VE4"]  { --c: #E30617; }  /* V EXTENSION 4 */
-[data-dlc="VE5"]  { --c: #FA9B08; }  /* V EXTENSION 5 */
-[data-dlc="VL"]   { --c: #4CF6F9; }  /* V LIBERTY */
-[data-dlc="VL2"]  { --c: #9DF744; }  /* V LIBERTY 2 */
-[data-dlc="VL3"]  { --c: #EF6F7C; }  /* V LIBERTY 3 */
-[data-dlc="VL4"]  { --c: #D3C395; }  /* V LIBERTY 4 */
-[data-dlc="VL5"]  { --c: #FDFDFC; }  /* V LIBERTY 5 */
-/* V STAGE: V-Archive のコードは VS1 から始まる。VS2 以降は未リリースのため仮の色（既定の灰色と同じ）。リリース後に選曲画面の帯の色に置き換える */
-[data-dlc="VS1"]  { --c: #f4e5f1; }  /* V STAGE */
+/* タグ（どのパックにも当たらない新しい DLC もこの見た目で、灰色になる） */
+[data-dlc] {
+  --c: #B4B4B4;
+  --dlc-line: linear-gradient(var(--c), var(--c));
+  --dlc-text: var(--dlc-line);
+  --dlc-art: linear-gradient(var(--c), var(--c));
+  --dlc-ink: #000;
+  box-sizing: border-box; height: var(--dlc-h, 26px); min-width: 5.8em; padding: 0 .4em;
+  border: 2px solid transparent; border-image: var(--dlc-line) 2;
+  /* 文字の形に切り抜いた --dlc-text を、黒地の上に重ねる */
+  background: var(--dlc-text) border-box, linear-gradient(rgba(0, 0, 0, .72), rgba(0, 0, 0, .72));
+  -webkit-background-clip: text, padding-box; background-clip: text, padding-box;
+  color: transparent; text-shadow: none; text-align: center;
+  font: 900 calc(var(--dlc-h, 26px) * .69)/calc(var(--dlc-h, 26px) - 4px) "Lato", "Noto Sans JP", "Noto Sans KR", "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif;
+  letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* 帯 */
+:is([data-dlc="R"], [data-dlc="RV"], [data-dlc="CP"], [data-dlc="P1"], [data-dlc="P2"], [data-dlc="P3"],
+    [data-dlc="TR"], [data-dlc="CE"], [data-dlc="BS"], [data-dlc="ES"],
+    [data-dlc="T1"], [data-dlc="T2"], [data-dlc="T3"], [data-dlc="TQ"],
+    [data-dlc^="VE"], [data-dlc^="VL"], [data-dlc^="VS"]) {
+  min-width: 6.13em; padding: 0 1.1em 0 .67em; border: 0;
+  background: var(--dlc-art);
+  -webkit-background-clip: border-box; background-clip: border-box;
+  clip-path: polygon(0 0, 100% 0, calc(100% - .867em) 100%, 0 100%);
+  color: var(--dlc-ink); text-align: left;
+  font: 400 calc(var(--dlc-h, 26px) * .75)/calc(var(--dlc-h, 26px) * 1.075) "Bebas Neue", "Impact", "Noto Sans JP", "Noto Sans KR", "Yu Gothic UI", "Malgun Gothic", sans-serif;
+  letter-spacing: 0;
+}
+
+/* オリジナルDLC: 柄のあるパックは、タブと同じ 184×40 の座標で描いた SVG を帯の幅に合わせて伸ばす */
+[data-dlc="R"]    { --dlc-art: linear-gradient(90deg, #F96775 5%, #F0B405 84%); }  /* RESPECT */
+[data-dlc="RV"]   { --dlc-art: linear-gradient(90deg, #FFAE00 15%, #9A40FF); }  /* RESPECT V */
+[data-dlc="CP"]   { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><linearGradient id='a'><stop stop-color='%23FFBB00'/><stop offset='.5' stop-color='%23FF9D00'/><stop offset='1' stop-color='%23FF7600'/></linearGradient><path fill='url(%23a)' d='M0 0h184v40H0z'/><g fill='%23FFC400'><path id='s' d='M163 9q.4 5.4 1.4 5.9t5.1.8q-4.1.3-5.1.8t-1.4 5.9q-.4-5.4-1.4-5.9t-5.1-.8q4.1-.3 5.1-.8t1.4-5.9z'/><use href='%23s' x='-11.5' y='18'/><use href='%23s' x='-26.5' y='1.5'/><use href='%23s' x='-38' y='20'/><use href='%23s' x='-14.5' y='-15.7'/><use href='%23s' x='-40.5' y='-13'/><use href='%23s' x='12' y='-18.5'/><g opacity='.6'><use href='%23s' x='-67' y='-11'/><use href='%23s' x='-64' y='22'/><use href='%23s' x='-49' y='4'/></g><g opacity='.35'><use href='%23s' x='-93' y='-9.7'/><use href='%23s' x='-79' y='7'/><use href='%23s' x='-90' y='23'/></g></g><path fill='%23FFD800' d='M0 0h184v3H0zM0 37h184v3H0z'/><path d='M141 9.5q3.6 10.5 0 21-3.6-10.5 0-21zM130.5 20q10.5-3.6 21 0-10.5 3.6-21 0z'/></svg>") 0 0 / 100% 100%; }  /* CLEAR PASS（パック名の右の星は柄の一部） */
+[data-dlc="P1"]   { --dlc-art: linear-gradient(90deg, #A946F9, #7767EE 26%, #408BE1 53%, #1AA3D9 72%, #02B3D3 92%); }  /* PORTABLE 1 */
+[data-dlc="P2"]   { --dlc-art: linear-gradient(90deg, #FF37AE, #FF2872 53%, #FF1E47 95%); }  /* PORTABLE 2 */
+[data-dlc="P3"]   { --dlc-art: linear-gradient(90deg, #FCAC00 6.5%, #E7931F 6.5% 14.4%, #D1750D 14.4% 50%, #BB5805 88.8%, #D1750D 88.8%); }  /* PORTABLE 3 */
+[data-dlc="TR"]   { --dlc-art: linear-gradient(90deg, #67E1FF, #4A79FF 85%); }  /* TRILOGY */
+[data-dlc="CE"]   { padding-right: 1.7em; --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'><path fill='%23F5D84F' d='M31 0h12L17 40H5z'/><path fill='%23A97D1F' d='M43 0h10L27 40H17z'/><path fill='%23CB9531' d='M53 0h7v40H27z'/></svg>") right / auto 100% no-repeat, linear-gradient(#FFF, #FFF); }  /* CLAZZIQUAI EDITION */
+[data-dlc="BS"]   { --dlc-art: linear-gradient(90deg, #EC0043 25%, #D7043E 40%, #B60A33 60%, #9D112A 79%, #801721); }  /* BLACK SQUARE */
+[data-dlc="ES"]   { --dlc-art: linear-gradient(98deg, #0D83CB, #189C9B 14%, #24BA68 27%, #2ECF41 40%, #33DC2B 60%, #34DF26 75%); }  /* EMOTIONAL SENSE */
+[data-dlc="T1"]   { --dlc-art: linear-gradient(90deg, #FF0096 7%, #7E5FE8 92%); }  /* TECHNIKA 1 */
+[data-dlc="T2"]   { --dlc-art: linear-gradient(102deg, #FF09D0 1%, #FF2A88 8%, #FF5034 14%, #FF6602 22%, #FF6C00 30%, #FF9401 41%, #FFC002 50%, #F8C800 61%, #C6D80A 71%, #6FDF51 81%, #21CFC8 89%, #00D1FD 97%); }  /* TECHNIKA 2 */
+[data-dlc="T3"]   { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><linearGradient id='a'><stop offset='.25' stop-color='%234341FF'/><stop offset='1' stop-color='%230D7BFF'/></linearGradient><linearGradient id='b'><stop stop-color='%234C36F3'/><stop offset='1' stop-color='%236024E7'/></linearGradient><path fill='url(%23a)' d='M0 0h184v40H0z'/><path fill='url(%23b)' d='M0 0h54.500L39 40H0z'/></svg>") 0 0 / 100% 100%; }  /* TECHNIKA 3 */
+[data-dlc="TQ"]   { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><path fill='%23C5C5C5' d='M0 0h184v40H0z'/><path fill='%23777' d='M63 0h30l13 40h-1z'/><path fill='%231AD10B' d='M85 0h99v40h-78z'/></svg>") 0 0 / 100% 100%; }  /* TECHNIKA TUNE & Q */
+[data-dlc="VE"]   { --dlc-art: linear-gradient(90deg, #FF6F1B 35%, #E37330 53%, #B97851 66%, #778187 79%, #3A89B5 92%, #258DC6); }  /* V EXTENSION */
+[data-dlc="VE2"]  { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><path fill='%23B82B49' d='M0 0h184v40H0z'/><path fill='%23F35664' d='M54 0h130v40H28z'/><path fill='%23F19391' d='M72 0h7L53 40h-7z'/><path fill='%23FCAFAD' d='M87.5 0H184v40H61.500z'/><path fill='%23FFF' d='M97 0h87v40H71z'/><path fill='%23F8D37C' d='M106 0h78v40H80z'/><path fill='%23F6A64D' d='M114 0h70v40H88z'/><path fill='%23E17543' d='M126 0h58v40h-84z'/><path fill='%23F6A64D' d='M142 0h9l-26 40h-9z'/></svg>") 0 0 / 100% 100%; }  /* V EXTENSION 2 */
+[data-dlc="VE3"]  { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><linearGradient id='a'><stop stop-color='%237619E2'/><stop offset='.85' stop-color='%236311C2'/></linearGradient><path fill='%23811EF4' d='M0 0h184v40H0z'/><path fill='url(%23a)' d='M0 7.500h184v5.500H0zM0 17.500h184v5.500H0zM0 27.500h184v5.500H0z'/></svg>") 0 0 / 100% 100%; }  /* V EXTENSION 3 */
+[data-dlc="VE4"]  { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><linearGradient id='a'><stop stop-color='%23F20013'/><stop offset='1' stop-color='%23A6000A'/></linearGradient><path fill='url(%23a)' d='M0 0h184v40H0z'/><path fill='none' stroke='%23FD0000' stroke-width='2.2' d='M115 5 137 1M130 1l-3 35M119 39l15-5-8 6M142 0l4 20 5 21L170 0'/></svg>") 0 0 / 100% 100%; }  /* V EXTENSION 4 */
+[data-dlc="VE5"]  { --dlc-ink: #FFF; --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><path fill='%23FF9B00' d='M0 0h81v40H0z'/><path stroke='%23FFB017' stroke-width='1.5' d='M0 6h60M0 11.500h60M0 17h60M0 22.500h60M0 28h60M0 33.500h60'/><path fill='%23002B61' d='M81 0h103v40H81z'/><circle cx='81' cy='57' r='73.5' fill='none' stroke='%23001B3F' stroke-width='6'/><path fill='none' stroke='%23FF9B00' stroke-width='14' d='M81-12.500A69.5 69.5 0 0 0 11.5 57'/><path fill='none' stroke='%23001D41' stroke-width='1.3' d='M81-13.500A70.5 70.5 0 0 0 10.5 57M81-10A67 67 0 0 0 14 57'/><circle cx='81' cy='57' r='62' fill='%23001D41'/><path fill='%230B4F8C' d='m81-6 1.5 24.500L172 20l-89.5 1.500L81 46l-1.5-24.500L58 20l21.5-1.500z'/></svg>") 0 0 / 100% 100%; }  /* V EXTENSION 5 */
+[data-dlc="VL"]   { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><path fill='%23FF5ABC' d='M0 0h184v40H0z'/><path fill='%23FFF650' d='M0 0v13.700q28 5 58 5 62 0 126-15V0z'/><path fill='%2349F8FC' d='M0 0v3.400q22 5.4 50 5.400Q92 8.6 138 0z'/></svg>") 0 0 / 100% 100%; }  /* V LIBERTY */
+[data-dlc="VL2"]  { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><path fill='%2399FF33' d='M0 0h184v40H0z'/><path fill='%23191758' d='M94 0h14L94 8zM163 0h21v5.200l-21 13.400zM111 40l32-20v20z'/></svg>") 0 0 / 100% 100%; }  /* V LIBERTY 2 */
+[data-dlc="VL3"]  { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><path fill='%23F26E7B' d='M0 0h184v40H0z'/><path fill='%23BD3E5B' d='m50 8 5-8h5l15 40H63zM96 8l5-8h6l15 40h-13zM144 12l7-12h33v40h-28z'/><path fill='%23372738' d='M46 0h9l-5 8zM91.5 0h9.500l-5 8zM138 0h13l-7 12zM25 40l2.5-6 2.5 6zM69.5 40l3-9 3 9zM115 40l4-10 5 10z'/></svg>") 0 0 / 100% 100%; }  /* V LIBERTY 3 */
+[data-dlc="VL4"]  { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><path fill='%23FFF' d='M0 0h184v40H0z'/><g fill='none' stroke='%23E2D2A5'><path stroke-width='1.2' d='M0 12h50M0 19.500h54M0 27h50M120 12h60M112 19.500h64M120 27h50M0 4l12 8M0 35l12-8M152 12l9-6.500h22M152 27l18 11M70 2 54 12M70 37 52 26M94 2l16 10M94 37l18-11'/><path stroke-width='3' d='m28 1.5 56 36M84 1.500l-56 36M80 1.500l56 36M136 1.500l-56 36'/><path stroke-width='5.5' d='M0 0v40M0 0h184l-26 40H0z'/></g></svg>") 0 0 / 100% 100%; }  /* V LIBERTY 4 */
+[data-dlc="VL5"]  { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><linearGradient id='a' gradientUnits='userSpaceOnUse' x2='10' y2='30'><stop stop-color='%233D0202'/><stop offset='.15' stop-color='%2357230E'/><stop offset='.27' stop-color='%237B4A21'/><stop offset='.39' stop-color='%239C734A'/><stop offset='.51' stop-color='%23C19F75'/><stop offset='.63' stop-color='%23DCC9A7'/><stop offset='.78' stop-color='%23F1E9DA'/><stop offset='1' stop-color='%23FDFDFC'/></linearGradient><radialGradient id='b'><stop stop-color='%235F6F8F'/><stop offset='.5' stop-color='%23737191' stop-opacity='.6'/><stop offset='1' stop-color='%239B93AC' stop-opacity='0'/></radialGradient><radialGradient id='c'><stop stop-color='%23683A52'/><stop offset='.45' stop-color='%23897491' stop-opacity='.75'/><stop offset='1' stop-color='%23D3B79A' stop-opacity='0'/></radialGradient><path fill='url(%23a)' d='M0 0h184v40H0z'/><ellipse cx='58' cy='43' rx='56' ry='17' fill='url(%23b)'/><ellipse cx='176' cy='13' rx='36' ry='22' fill='url(%23c)'/></svg>") 0 0 / 100% 100%; }  /* V LIBERTY 5 */
+/* V STAGE: V-Archive のコードは VS1 から始まる。VS2 以降は未リリースのため仮の色。リリース後に選曲画面のタブに合わせて書き換える */
+[data-dlc="VS1"]  { --dlc-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 40' preserveAspectRatio='none'><linearGradient id='a' x2='1' y2='.2'><stop stop-color='%23F8FAFF'/><stop offset='.4' stop-color='%23F3F2FF'/><stop offset='.62' stop-color='%23E8E4FF'/><stop offset='.74' stop-color='%23CDEBFE'/><stop offset='.9' stop-color='%236FE6FD'/></linearGradient><linearGradient id='b' x2='1' y2='1'><stop stop-color='%23333038'/><stop offset='.45' stop-color='%23575058'/><stop offset='.6' stop-color='%23D9D4DE'/><stop offset='1' stop-color='%2326232B'/></linearGradient><filter id='f'><feGaussianBlur stdDeviation='1.8'/></filter><path fill='url(%23a)' d='M0 0h184v40H0z'/><path fill='%23F5B4FF' filter='url(%23f)' d='M-4 26Q14 12 46-3H20L-4 14z'/><path fill='%23FFF' d='M0 0h36Q16 5 0 19z'/><path fill='%23C9CAD6' d='M0 19Q14 8 30 2L0 16z'/><path fill='%23313445' d='M0 13Q10 6 32 0h-8Q8 4 0 9zM0 5q7 2 14-2L3 0H0z'/><path fill='%232B2E40' d='M184 10v30h-65l12-7q28-6 53-23z'/><path fill='%237F83A8' d='M184 31v9h-65l14-6q26 0 51-3z'/><path fill='%23FFF' d='M173 0h11q-14 26-34 30l-26 8q22-10 28-19 13-7 21-19z'/><path fill='none' stroke='%23313445' stroke-width='.7' d='M182 1q-14 24-32 28l-26 9'/><path fill='url(%23b)' d='M130-2q5 15 6 14 3 2 24-1.500Q140 15 138 17q-1 3 1.5 23Q135 24 133 21q-3-3-22 1 20-6 20.5-8 1-3-1.5-16z'/></svg>") 0 0 / 100% 100%; }  /* V STAGE */
 [data-dlc="VS2"]  { --c: #888888; }  /* V STAGE 2（仮） */
 [data-dlc="VS3"]  { --c: #888888; }  /* V STAGE 3（仮） */
 [data-dlc="VS4"]  { --c: #888888; }  /* V STAGE 4（仮） */
 [data-dlc="VS5"]  { --c: #888888; }  /* V STAGE 5（仮） */
 
-/* コラボ: 選曲画面でジャケットの左にある帯の色 */
-[data-dlc="GC"]   { --c: #51edfd; }  /* GROOVE COASTER */
-[data-dlc="GG"]   { --c: #d73e0e; }  /* GUILTY GEAR */
-[data-dlc="CY"]   { --c: #ed1538; }  /* CYTUS */
-[data-dlc="DM"]   { --c: #98e4d7; }  /* DEEMO */
-[data-dlc="CHU"]  { --c: #fed600; }  /* CHUNITHM */
-[data-dlc="GF"]   { --c: #feb526; }  /* GIRLS' FRONTLINE */
-[data-dlc="ESTI"] { --c: #e9d19b; }  /* ESTIMATE */
-[data-dlc="NXN"]  { --c: #c3cc00; }  /* NEXON */
-[data-dlc="MD"]   { --c: #fe3db3; }  /* MUSE DASH */
-[data-dlc="EZ2"]  { --c: #00ecff; }  /* EZ2ON */
-[data-dlc="MAP"]  { --c: #fe743d; }  /* MAPLESTORY */
-[data-dlc="FAL"]  { --c: #a4fa71; }  /* FALCOM */
-[data-dlc="TEK"]  { --c: #f4f4f4; }  /* TEKKEN */
-[data-dlc="BA"]   { --c: #00d0fe; }  /* BLUE ARCHIVE */
-[data-dlc="ARC"]  { --c: #ffffff; }  /* ARCAEA */
-[data-dlc="OGK"]  { --c: #7efe42; }  /* O.N.G.E.K.I */
-[data-dlc="DNF"]  { --c: #fe743d; }  /* DUNGEON & FIGHTER */
+/* コラボ */
+[data-dlc="GC"]   { --c: #50EFFF; }  /* GROOVE COASTER */
+[data-dlc="GG"]   { --c: #D93E0E; }  /* GUILTY GEAR */
+[data-dlc="CY"]   { --c: #EF1434; }  /* CYTUS */
+[data-dlc="DM"]   { --c: #99E5D9; }  /* DEEMO */
+[data-dlc="CHU"]  { --c: #FFD700; }  /* CHUNITHM */
+[data-dlc="GF"]   { --c: #DF9300; }  /* GIRLS' FRONTLINE */
+[data-dlc="ESTI"] { --c: #E7CF9E; }  /* ESTIMATE */
+[data-dlc="NXN"]  { --dlc-line: linear-gradient(149.5deg, #01A1E1 50%, #C3D501 50%); }  /* NEXON */
+[data-dlc="MD"]   { --dlc-line: linear-gradient(90deg, #FFCF1E, #FFB16E 25%, #FF65A6 50%, #FB20AB 75%, #FF0983); }  /* MUSE DASH */
+[data-dlc="EZ2"]  { --dlc-line: linear-gradient(#00E3F5 35%, #04BECF); }  /* EZ2ON */
+[data-dlc="MAP"]  { --dlc-line: linear-gradient(90deg, #FF9E04, #E76A14 50%, #CF3424); }  /* MAPLESTORY */
+[data-dlc="FAL"]  { --dlc-line: linear-gradient(#FF9EC7 15%, #FFF74D 15% 45%, #8EC765 45% 75%, #3CC7F7 75%);
+                    --dlc-text: linear-gradient(#FF9EC7 36%, #FFF74D 36% 51%, #8EC765 51% 63%, #3CC7F7 63%); }  /* FALCOM */
+[data-dlc="TEK"]  { --c: #F7F7F7; }  /* TEKKEN */
+[data-dlc="BA"]   { --c: #00D1FF; --dlc-text: linear-gradient(90deg, #00D1FF 38%, #FFF 38%); }  /* BLUE ARCHIVE */
+[data-dlc="ARC"]  { --c: #FFFFFF; --dlc-text: linear-gradient(90deg, #FFF 55%, #CDDCFF 85%); }  /* ARCAEA */
+[data-dlc="OGK"]  { --dlc-line: linear-gradient(90deg, #AEFFA6 25%, #EFFFB6 48%, #FFF4C7 58%, #FFC7EF 85%); }  /* O.N.G.E.K.I */
+[data-dlc="DNF"]  { --dlc-line: linear-gradient(#FF753C, #FFD255); }  /* DUNGEON & FIGHTER */
 
-/* PLI: 選曲画面でジャケットの左にある帯の色 */
-[data-dlc="PLI1"] { --c: #dbd7ae; }  /* TRIBUTE Vol.1 */
-[data-dlc="PLI3"] { --c: #eb6fb5; }  /* TRIBUTE Vol.2 */
-[data-dlc="PLI2"] { --c: #2269f7; }  /* 64514 Part.1 */
-[data-dlc="PLI4"] { --c: #2269f7; }  /* 64514 Part.2 */
+/* PLI */
+[data-dlc="PLI1"] { --c: #DFD7AE; }  /* TRIBUTE Vol.1 */
+[data-dlc="PLI3"] { --dlc-line: linear-gradient(90deg, #EF6DB6, #C7A6CF 50%, #7DCFEF); }  /* TRIBUTE Vol.2 */
+[data-dlc="PLI2"] { --c: #2268F7; }  /* 64514 Part.1 */
+[data-dlc="PLI4"] { --c: #2268F7; }  /* 64514 Part.2（Part.1 と同じ色） */

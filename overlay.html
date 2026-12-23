@@ -24,6 +24,9 @@
   ボタン数・難易度・収録DLC の色は colors.css で変更できます（panel.html と共通）。
 -->
 <link rel="stylesheet" href="/colors.css">
+<!-- 収録DLC のバッジの文字（ゲームの表示に近いフォント）。読み込めなければ PC にあるフォントで表示する -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Lato:wght@900&display=swap" rel="stylesheet">
 <style>
   :root {
     --width: 640px;
@@ -79,15 +82,17 @@
 
   .info { flex: 1; min-width: 0; }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
-  .badge {
+  .badge, #dlc:not([data-dlc]) {
     font-size: 15px; font-weight: 700; letter-spacing: .04em;
     padding: 2px 8px; border-radius: 5px; background: var(--badge-bg); line-height: 1.35;
     white-space: nowrap;
   }
   /* 色分け: colors.css が data-* 属性から --c を決める。文字色は JS（ink）が黒か白にする */
-  .badge[data-mode], .badge[data-diff], .badge[data-dlc] { background: var(--c, #888); color: #111; text-shadow: none; }
-  /* 収録DLC: 行に入りきらないときは、このバッジだけ縮めて省略記号 */
-  #dlc { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .badge[data-mode], .badge[data-diff] { background: var(--c, #888); color: #111; text-shadow: none; }
+  /* 収録DLC: data-dlc がつくと、colors.css がゲームの表示に合わせたバッジ（タグか帯）にする。ここで決めるのは高さだけ。
+     行に入りきらないときは、このバッジだけ縮めて省略記号 */
+  #dlc { --dlc-h: 24px; overflow: hidden; text-overflow: ellipsis; }
+  #dlc:not([data-dlc]) { min-width: 0; }
   #dlc:empty, body.compact #dlc { display: none; }
   .level { font-size: 18px; font-weight: 700; white-space: nowrap; }
   .floor { font-size: 15px; color: var(--text-dim); white-space: nowrap; }
@@ -144,7 +149,7 @@
         <span class="badge diff" id="diff"></span>
         <span class="level" id="level"></span>
         <span class="floor" id="floor"></span>
-        <span class="badge" id="dlc"></span>
+        <span id="dlc"></span>
       </div>
       <div id="title"></div>
       <div id="composer"></div>
@@ -226,9 +231,10 @@
     el.style.color = (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111" : "#fff";
   }
 
-  // data-mode などに値をつけ、colors.css の色で塗る。on が false なら色分けしない（灰色のバッジ）
+  // data-mode などに値をつけ、colors.css の色で塗る。on が false なら色分けしない（灰色のバッジ）。
+  // 収録DLC は文字色も colors.css が決めるので、ink は通さない
   function paint(el, key, value, on = opt.colors) {
-    if (on && value) { el.dataset[key] = value; ink(el); }
+    if (on && value) { el.dataset[key] = value; if (key !== "dlc") ink(el); }
     else { delete el.dataset[key]; el.style.color = ""; }
   }
 

@@ -23,7 +23,7 @@
 -->
 <link rel="stylesheet" href="/colors.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@500;700&family=Noto+Sans+JP:wght@500;700;900&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Bebas+Neue&family=Lato:wght@900&family=Space+Grotesk:wght@500;700&family=Noto+Sans+JP:wght@500;700;900&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
   :root {
     --accent: #6EE7F2;   /* NOW PLAYING パネルの色（pop / cyan） */
@@ -71,8 +71,10 @@
   #info.swap { animation: swap .4s cubic-bezier(.2, 1.6, .4, 1); }
   @keyframes swap { from { opacity: 0; transform: translate(-8px, 4px); } to { opacity: 1; transform: none; } }
   .top { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-  #pack {
-    max-width: 100%; box-sizing: border-box; padding: 1px 8px; border: 2px solid var(--line);
+  /* 収録DLC: data-dlc がつくと、colors.css がゲームの表示に合わせたバッジ（タグか帯）にする。ここで決めるのは高さだけ */
+  #pack { max-width: 100%; --dlc-h: 26px; }
+  #pack:not([data-dlc]) {
+    box-sizing: border-box; padding: 1px 8px; border: 2px solid var(--line);
     font-family: var(--jp); font-size: 13px; font-weight: 700; line-height: 1.4;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
@@ -117,7 +119,7 @@
 
   /* 色分け: colors.css が data-* 属性から --c を決める。属性が無いとき（colors=0）は上の見た目のまま。
      文字色は JS（ink）が地の明るさに合わせて黒か白にする */
-  #mode[data-mode], #diff[data-diff], #pack[data-dlc] {
+  #mode[data-mode], #diff[data-diff] {
     background: var(--c, var(--accent)); color: var(--ink);
     border-color: var(--ink); box-shadow: 3px 3px 0 0 var(--line);
   }
@@ -237,9 +239,10 @@
     el.style.color = (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111" : "#fff";
   }
 
-  // data-mode などに値をつけ、colors.css の色で塗る。colors=0 か値が無いときは元の見た目
+  // data-mode などに値をつけ、colors.css の色で塗る。colors=0 か値が無いときは元の見た目。
+  // 収録DLC は文字色も colors.css が決めるので、ink は通さない
   function paint(el, key, value) {
-    if (opt.colors && value) { el.dataset[key] = value; ink(el); }
+    if (opt.colors && value) { el.dataset[key] = value; if (key !== "dlc") ink(el); }
     else { delete el.dataset[key]; el.style.color = ""; }
   }
 
@@ -288,7 +291,7 @@
     $("artist").textContent = s.composer || "";
     $("mode").textContent = s.mode || "";
     $("diff").textContent = DIFF_NAMES[s.diff] || s.diff || "";
-    // 色分け（収録DLC はシリーズごと、ボタン数・難易度は値ごと。色は colors.css）
+    // 色分け（収録DLC はパックごと、ボタン数・難易度は値ごと。色は colors.css）
     paint($("pack"), "dlc", s.dlc);
     paint($("mode"), "mode", s.mode);
     paint($("diff"), "diff", s.diff);

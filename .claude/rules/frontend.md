@@ -2,11 +2,12 @@
 paths:
   - "*.html"
   - "colors.css"
+  - "themes.css"
 ---
 
 # フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html`）
 
-- フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
+- フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）と、パネル 4 つの Windows 風の見た目 `themes.css` だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
 - `djclass.html` は配信レイアウトの右下の DJ CLASS パネル（440×216・X1456/Y840）を置き換える固定サイズのパネルで、`state.dj_class.modes[state.dj_class.mode]` を出す（`mode=6B` で固定）。作りは `panel.html` と同じ（内側を不透明に塗り、外枠と影は背景画像側。`palette`/`accent` も同じ。pop ではこのパネルはライム）。値が無いときも隠さず「—」を出す（背景の仮テキストを覆うため）。左上のタグは見出しレイヤーと同じ位置で、CLASS UP! のときだけ `--hot` で揺れるので、OBS では見出しレイヤーより上に置く。`/state.json` のポーリングと `ink`/`paint` は他の HTML と同じものを持っている
 - 3 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの定数 `TITLE_MAX`/`TITLE_MIN` だけ）で、CSS の大きさと、パネルの中の並び（`#upper` / `#lower`。BEST 欄は下の段の右端）だけが違う
 - **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、ボタン数・難易度は各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと
@@ -30,5 +31,10 @@ paths:
   - 光沢は `--c` から `color-mix()` で作る（白 62% → 白 20% → 47%/50% の境 → 黒 16% → `--c`）。色は `colors.css` のまま。`ink()` は aero のときだけ境目を変え（中くらいの明るさでは白）、選んだ方を `data-ink` に入れて文字の影に使う
   - `panel` のバー（`.bar`）は aero だけで表示する。バーは DJ POWER の欄（`#power-bar`。`dj_power / dj_power_max`）につけ、DJ POWER を出さないとき（`body.no-power`）だけ BEST / RATE の欄（`#best-bar`。RATE の %）につける。DJ POWER のバーの中には割合（`#power-pct`）を出し、最大値のとき（小数第 4 位まで同じ）だけ `#power-bar` に `.full` をつけて金色にする。% は小数第 3 位を切り捨てる（最大値に届いていないのに 100.00% と出さないため）。`#best-bar` には % も金色もつけない（すぐ右に同じ数値が出るため）。`#mark` は曲情報の右下に重ねるので、出ているときは `:has()` で `#artist`・`.chart` の右を空ける
   - `djclass` は、ランクの色が明るいガラスの上では読めないので、`#body::before` の黒い板に載せる。縦は `#mid` を `display: contents` にして、`#body` の grid に並べ直している
+- **`theme=win9x` / `winxp` / `winvista`**（Windows 95/98・XP・Vista 風の配信レイアウト用。同じ 4 つ）: JS（`WIN_THEMES`）が `<html>` に `theme-aero` と `theme-win9x` などの両方をつける。並びと大きさは各 HTML の `:root.theme-aero …` をそのまま使い、`themes.css` の `:root.theme-aero.theme-win9x …` が色・形・フォントだけを上書きする。aero の寸法を変えると 4 つの見た目すべてに効くので、全部で確かめる
+  - ソースの大きさ・位置は aero と同じ。窓の枠・地・アイコンは背景画像側。`win9x`・`winxp` の地は不透明の灰色・ベージュ、`winvista` は暗いガラス（文字は白）
+  - 見出しは背景画像の見出しと同じフォントで、文字の下端も aero と同じ高さ（横 22px・縦 23px）にそろえる。`win9x`（Microsoft Sans Serif）と `winxp`（Trebuchet MS）はメイリオより 1px 下に出るので `margin-top: -1px`
+  - 縦画面のパネルだけの調整は `:root…:has(#above)` で分ける（`#above` は縦の 2 つにだけある）。`#power` は panel（ただの文字）と djclass（欄）で役割が違うので、djclass の方は `.bottom #power` で指定する
+  - `win9x` の `#power-pct` は、バーの上で白・外で紺になるよう、`--pct`（JS が入れる割合）を境にしたグラデーションを文字の形に切り抜いている
 - 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
 - 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない

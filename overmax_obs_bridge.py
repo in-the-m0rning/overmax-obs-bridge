@@ -1991,6 +1991,8 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
                 self._send_file(resource_file("djclass_vertical.html"))
             elif path == "/colors.css":  # ボタン数・難易度・DLC の色分け（すべての HTML で共通）
                 self._send_file(resource_file("colors.css"), "text/css; charset=utf-8")
+            elif path == "/themes.css":  # Windows 風の配信レイアウト用の見た目（パネルで共通）
+                self._send_file(resource_file("themes.css"), "text/css; charset=utf-8")
             elif path == "/state.json":
                 body = json.dumps(state.snapshot(), ensure_ascii=False).encode("utf-8")
                 self._send(200, "application/json; charset=utf-8", body)

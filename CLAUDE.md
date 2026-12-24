@@ -28,7 +28,7 @@ build_exe.bat                               # dist\overmax_obs_bridge.exe をビ
 curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ```
 
-- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
+- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` / `themes.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
 - **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く。`build_exe.bat` は `build\venv` に `requirements-ocr.txt` も入れ、`--collect-all rapidocr_onnxruntime`（パッケージ内の OCR モデルと設定ファイル）をつけて OCR ごと exe に入れる（約 100 MB）。rapidocr-onnxruntime は Python 3.8〜3.12 なので、バッチは `py -3.12`〜`-3.8` を優先して venv を作る。入れられなかったら警告を出して OCR なしでビルドし、その exe は起動時と `--ocr-test` で「この exe には OCR が入っていません」と案内する（`FROZEN` のときの分岐）。OCR 入りの exe の確認は、`--ocr-test` の出力が Python 版と一致するかで見る
 - 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
 
@@ -114,7 +114,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html`）
 
-HTML・CSS の決まり（HTML 間で重複している処理、色分けの仕組み、各パネルの寸法と配置など）は `.claude/rules/frontend.md` にある（`*.html`・`colors.css` を扱うときに読み込まれる）。
+HTML・CSS の決まり（HTML 間で重複している処理、色分けの仕組み、各パネルの寸法と配置など）は `.claude/rules/frontend.md` にある（`*.html`・`colors.css`・`themes.css` を扱うときに読み込まれる）。
 
 ## 新しい項目を追加するとき
 

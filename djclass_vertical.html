@@ -29,6 +29,7 @@
     colors=0                     ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字）
     debug=1                      未設定・未取得のときに理由を表示
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
+    theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
 
   ボタン数の色とクラス名の文字色（ランクごと）は colors.css で変更できます（ほかの HTML と共通）。
   エンブレムは、ブリッジと同じフォルダの djclass_emblems/ に置いた画像（{ランク}.png）を表示します。
@@ -37,6 +38,7 @@
   palette は使いません。DJ POWER の欄の色は accent で変えられます。
 -->
 <link rel="stylesheet" href="/colors.css">
+<link rel="stylesheet" href="/themes.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@500;700&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -255,10 +257,12 @@
   const LIME = "#C5F04A", PINK = "#FF8AD8", CYAN = "#6EE7F2";
   const PALETTES = { pop: LIME, lime: LIME, pink: PINK, cyan: CYAN };
   const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
-  // theme=aero: Aero ガラスの配信レイアウト用の見た目（CSS の :root.theme-aero）。palette は使わない
-  const AERO = q.get("theme") === "aero";
-  document.documentElement.classList.toggle("theme-aero", AERO);
-  const accent = hex(q.get("accent")) || (AERO ? "#1C93D6" : PALETTES[q.get("palette")] || LIME);
+  // theme: 窓のデザインの配信レイアウト用の見た目。値は DJ POWER などに使う既定のアクセント色。palette は使わない。
+  // どれも aero の配置（CSS の :root.theme-aero）を使い、aero 以外は themes.css（:root.theme-win9x など）が色と形を上書きする
+  const WIN_THEMES = { aero: "#1C93D6", win9x: "#000080", winxp: "#245EDC", winvista: "#14857B" };
+  const theme = q.get("theme") || "", AERO = Object.hasOwn(WIN_THEMES, theme);
+  if (AERO) document.documentElement.classList.add("theme-aero", "theme-" + theme);
+  const accent = hex(q.get("accent")) || (AERO ? WIN_THEMES[theme] : PALETTES[q.get("palette")] || LIME);
   const root = document.documentElement.style;
   root.setProperty("--accent", accent);
   root.setProperty("--hot", accent.toUpperCase() === PINK ? LIME : PINK);

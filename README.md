@@ -34,6 +34,7 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | 配信レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass`、幅 440・高さ 216、位置 X1456・Y840（[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
 | 縦画面レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass-vertical`、幅 300・高さ 320、位置 X760・Y0（縦キャンバス 1080×1920。[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
 | 上の 4 つのパネルの Aero ガラス版 | ブラウザ | URL に `?theme=aero` をつける。大きさと位置も変わる（→「[Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)」） |
+| 上の 4 つのパネルの Windows 95/98・XP・Vista 風 | ブラウザ | URL に `?theme=win9x`・`?theme=winxp`・`?theme=winvista` をつける。大きさと位置は Aero ガラス版と同じ（→「[Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)」） |
 | 文字だけ | テキスト (GDI+) | 「ファイルからの読み取り」で `obs_text\now_playing.txt` など |
 | ジャケット画像 | 画像 | `obs_text\jacket.jpg`（曲が変わると自動で再読み込み） |
 
@@ -44,7 +45,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 1. Python 3.8〜3.12 が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller と OCR のパッケージ（約 300 MB）を `build\venv` にダウンロードするのでネット接続が必要）。Python 3.13 以降しか無い PC でもビルドはできますが、OCR の入っていない exe になります（最後に `OCR: NOT included` と表示されます）
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
-- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` / `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
+- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` / `themes.css` / `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
 - `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。Overmax の場所を書く設定ファイル `bridge.ini` も、最初に起動したときに exe と同じフォルダに作られます。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
@@ -103,6 +104,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `jacket=0` | ジャケットを表示しない |
 | `colors=0` | 色分けをしない（アクセント色 1 色と枠線の表示。MAX COMBO / PERFECT PLAY のマークは変わらない） |
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
+| `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする |
 | `debug=1` | 未接続・未検出のときに状態を表示 |
 
 ## 縦画面レイアウト用パネル（`panel_vertical.html`）
@@ -121,7 +123,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 表示中の譜面（曲・ボタン数・難易度）の DJ POWER を、V-Archive に登録されている自分の記録から取得して表示します。`varchive.json` の[設定](#設定)は DJ CLASS と共通で、DJ CLASS のパネルを使わない場合も設定が必要です。
 
-- 表示する場所は、`/panel` では自己ベストの欄の上、`/panel-vertical` では自己ベストの左、`/`（楽曲カード）では自己ベストの右です。`theme=aero` では、どちらのパネルも自己ベストの左に、バーと並べて出します。テキストソースでは `obs_text\dj_power.txt` を読み込みます
+- 表示する場所は、`/panel` では自己ベストの欄の上、`/panel-vertical` では自己ベストの左、`/`（楽曲カード）では自己ベストの右です。`theme=aero`（`win9x` などの Windows 風も同じ）では、どちらのパネルも自己ベストの左に、バーと並べて出します。テキストソースでは `obs_text\dj_power.txt` を読み込みます
 - ゲームのリザルト画面と同じく、小数第 4 位まで表示します（1 譜面の最大は 100 前後）。DJ CLASS パネルの DJ POWER（TOP 100 の合計から換算した値）とは別の値です
 - V-Archive に記録の無い譜面（未プレイなど）は「—」になります。RATE が低く、V-Archive が DJ POWER を 0 としている記録は「0.0000」と出ます
 - 表示するのは自己ベストの DJ POWER です。リザルト画面でも、今回のプレイの値ではありません
@@ -215,6 +217,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `emblem=0` | エンブレムを出さない |
 | `colors=0` | ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字） |
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
+| `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする |
 | `debug=1` | 未設定・未取得のときに状態を表示 |
 
 ## Aero ガラス版の配信レイアウト（`theme=aero`）
@@ -235,6 +238,22 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - DJ CLASS のランクの色は明るいガラスの上では読みにくいので、クラス名とエンブレムは黒いガラスの板に載せます
 - `palette` は使いません。収録パック・ボタン数・難易度・ランクの色は、ほかの見た目と同じ [colors.css](#色分けcolorscss) の色です。`accent=1C93D6` で DJ POWER の欄の色を変えられます。ほかのパラメータは同じように使えます
 - 窓の見出しのフォントはメイリオ（標準の太さ）です（背景画像の見出しと同じ）。ほかの文字は Segoe UI（日本語はメイリオ）です
+
+## Windows 95/98・XP・Vista 風の配信レイアウト（`theme=win9x` / `winxp` / `winvista`）
+
+楽曲情報と DJ CLASS のパネル（横・縦の 4 つ）は、URL の `theme` を変えると、それぞれの Windows 風の配信レイアウトに合わせた見た目になります。**ソースの大きさと位置は [Aero ガラス版](#aero-ガラス版の配信レイアウトthemeaero)の表と同じ**で、変えるのは URL と背景画像だけです。
+
+| `theme` | 見た目 | URL の例（楽曲情報） |
+| --- | --- | --- |
+| `win9x` | Windows 95 / 98 風。灰色の立体的なボタン、紺色のバー、黒い液晶に載せた DJ CLASS | `http://127.0.0.1:30250/panel?theme=win9x` |
+| `winxp` | Windows XP 風。ベージュの地に、緑の四角が並ぶバーと、青い板に載せた DJ CLASS | `http://127.0.0.1:30250/panel?theme=winxp` |
+| `winvista` | Windows Vista 風。黒いガラスに白い文字と、青緑の光 | `http://127.0.0.1:30250/panel?theme=winvista` |
+
+- 出す内容と動きは Aero ガラス版と同じです。NEW RECORD! と CLASS UP! のとき、見出しは `win9x` では黄色と白で点滅し、`winxp`・`winvista` ではオレンジになります。DJ POWER が最大値のとき、バーは金色（`win9x` は黄色）になります
+- 色と形は `themes.css` にまとめてあります。書き換えて保存し、OBS でソースを右クリック →「更新」すると反映されます（ブリッジの再起動は不要）
+- `accent` で変えられるのは、`win9x` ではバーの色、`winvista` では DJ CLASS パネルの DJ POWER の欄の色です
+- フォントは、`win9x` が Microsoft Sans Serif、`winxp` が Tahoma（見出しは Trebuchet MS）で、日本語はどちらも MS UI Gothic です。`winvista` は Aero ガラス版と同じ Segoe UI とメイリオです。どれも Windows に入っています
+- `themes.css` は、この見た目に対応した版のブリッジが配信します。`git pull` したあとは、ブリッジを起動し直してください（exe 版は再ビルド）。起動し直すまでは Aero ガラス版の見た目になります
 
 ## オーバーレイの URL パラメータ
 
@@ -432,6 +451,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `/djclass` | 今のボタン数の DJ CLASS |
 | `/djclass-vertical` | 今のボタン数の DJ CLASS（縦画面レイアウト用） |
 | `/colors.css` | 色分けの設定（両方の HTML が読み込む） |
+| `/themes.css` | Windows 風の配信レイアウト用の見た目（パネルの HTML が読み込む） |
 | `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト・DJ CLASS） |
 | `/jacket/{song_id}.jpg` | 曲ごとのジャケット |
 | `/jacket/current.jpg` | 現在の曲のジャケット |

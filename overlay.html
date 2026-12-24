@@ -12,6 +12,7 @@
     view=jacket       ジャケット画像だけを表示（ソースの幅・高さいっぱいに表示）
     compact=1         1 行のコンパクト表示
     best=0            自己ベスト行を隠す
+    power=0           譜面ごとの DJ POWER を隠す（varchive.json を設定していなければ、もともと出ない）
     floor=0           V-Archive 非公式難易度を隠す
     dlc=0             収録DLC を隠す
     colors=0          ボタン数・収録DLC を色分けしない（難易度の色分けは残る）
@@ -105,9 +106,14 @@
     font-size: var(--sub-size); color: var(--text-dim);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  #bottom { margin-top: 6px; font-size: 17px; font-weight: 600; min-height: 1.3em; }
+  #bottom { margin-top: 6px; font-size: 17px; font-weight: 600; min-height: 1.3em; white-space: nowrap; }
   .best-label { color: var(--text-dim); font-size: 14px; letter-spacing: .08em; }
   .best { color: var(--best); }
+  .best-label.power:not(:first-child) { margin-left: 10px; }  /* 自己ベストとの間を空ける */
+  /* 下の段が入りきらないとき（MAX COMBO と NEW RECORD と DJ POWER が並ぶとき）だけ詰める */
+  #bottom.tight { gap: 6px; font-size: 15px; }
+  #bottom.tight :is(.best-label, .mc, .pb) { font-size: 12px; letter-spacing: .04em; }
+  #bottom.tight .pb { padding: 1px 5px; }
   .mc { color: var(--pb); font-size: 14px; letter-spacing: .06em; }
   .pb { color: #111; background: var(--pb); padding: 1px 7px; border-radius: 4px; font-size: 14px; text-shadow: none; }
 
@@ -166,6 +172,7 @@
     jacket: q.get("jacket") !== "0",
     compact: q.get("compact") === "1",
     best: q.get("best") !== "0",
+    power: q.get("power") !== "0",
     floor: q.get("floor") !== "0",
     dlc: q.get("dlc") !== "0",
     colors: q.get("colors") !== "0",
@@ -220,6 +227,13 @@
       size -= 1;
       el.style.fontSize = size + "px";
     }
+  }
+
+  // 下の段がはみ出すときは、全体を詰める。右寄せ（align=right）では左にはみ出し、scrollWidth に入らないので位置でも見る
+  function fitBottom() {
+    const el = $("bottom"), first = el.firstElementChild;
+    el.classList.remove("tight");
+    if (el.scrollWidth > el.clientWidth + 1 || (first && first.offsetLeft < el.offsetLeft)) el.classList.add("tight");
   }
 
   // 地の色の明るさから、黒と白のうちコントラストが高い方を文字色にする（panel.html と同じ処理）
@@ -297,8 +311,14 @@
           + (s.is_max_combo ? `<span class="mc">MAX COMBO</span>` : "")
         : `<span class="best-label">BEST</span><span class="best-label">—</span>`;
     }
+    // この譜面の DJ POWER（V-Archive の記録。リザルト画面でも自己ベストの値）。V-Archive の設定が無ければ出さない
+    if (opt.power && st.dj_class && st.dj_class.enabled) {
+      html += `<span class="best-label power">DJ POWER</span>`
+            + (typeof s.dj_power === "number" ? `<span class="best">${s.dj_power.toFixed(4)}</span>` : `<span class="best-label">—</span>`);
+    }
     $("bottom").innerHTML = html;
     $("bottom").style.display = html && !opt.compact ? "" : "none";
+    fitBottom();
 
     // ジャケットのみ表示では、曲が変わったときだけ切り替えアニメーションを出す
     const key = opt.jacketOnly ? String(s.song_id) : [s.song_id, s.mode, s.diff].join("|");

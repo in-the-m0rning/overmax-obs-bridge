@@ -77,6 +77,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 - 取得元は V-Archive Open API の「유저 DJ CLASS 조회 API V2」（https://github.com/djmax-in/openapi/wiki）。ニックネームなら `GET /api/v2/archive/{nickname}/djClass/{button}`、トークンなら `GET /api/v2/open-token/archive/djClass/{button}`（`Authorization` ヘッダー）。どちらも `Content-Type: application/json` が必須。Wiki の curl の例は v2 の無い旧パスなので、V2 が JSON を返さなければ旧パスも試し、通じた方を以降使う（`_path_index`）
 - エラーも JSON（`success: false`・`errorCode`）。`101` ニックネームなし、`111` そのボタンの DJ CLASS なし（`no_data`。「NO DATA」と表示）。同時に呼ぶと 429 になりうるので必ず 1 件ずつ、429 のあとは 60 秒すべて止める
+- `DjClassFetcher` は DJ CLASS（`fetch_mode`）と譜面ごとの DJ POWER（`fetch_powers`）を 1 つのスレッドで順番に取る。429 のときだけ `_hold_until` で全体を止め、それ以外の失敗はその問い合わせだけを待たせる（片方の API が失敗し続けても、もう片方と他のボタン数は取れるようにするため）
 - 起動時に全ボタン、その後は `--djclass-interval`（既定 60 秒）ごと。今のボタン数（`last_mode`）を先に取る。NEW RECORD（`result.is_pb`）のリザルトから選曲画面に戻ったら、そのボタン数をすぐ取り直す。合図は `set_scene` がリザルトを消す直前に `is_pb` を見て増やす `pb_return_seq`（とそのボタン数 `pb_return_mode`）で、`DjClassFetcher` は `pb_return()` で見る。リザルトから選曲画面を通らずに次のプレイへ進んだとき（`phase` が `play` になってリザルトが消える）は合図を出さない。失敗しても前回値を消さず、`error` だけつける（`set_dj_class_error`）
 - `last_mode` は `set_song` で更新する「最後に見た譜面のボタン数」。曲が消えても DJ CLASS の表示を続けるため、`song.mode` ではなくこれを使う
 - 値が変わったら `changed_ms`・`prev_class`・`prev_power_conversion`・`prev_power_sum` をつける（初めて取れたときはつけない）。`djclass.html` はこれで CLASS UP! / +DJ POWER を 15 秒出す（同じ `changed_ms` では一度だけ）
@@ -86,6 +87,15 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - ニックネームは日本語・韓国語のことがあり bat に書くと化けるので、`SCRIPT_DIR/varchive.json`（UTF-8、BOM 可で `utf-8-sig`）から読む。トークンを書くことがあるので `.gitignore` 済み。見本は `varchive.example.json`
 - 外部通信なので `JacketStore` と同じく `urllib.request.build_opener()`（システムのプロキシに従う）。`OPENER` は使わない
 - 動作確認用に `--varchive-api`（ヘルプには出さない）で取得元を差し替えられる
+
+### 譜面ごとの DJ POWER（`fetch_powers` / `BridgeState.dj_powers`）
+
+- 取得元は「유저 기록 조회 API V2」（`GET /api/v2/archive/{nickname}/button/{button}`、トークンなら `/api/v2/open-token/archive/button/{button}`）。`records[]` の `title` は曲名ではなく song_id、`pattern` は難易度コード。`djpower` はゲームのリザルト画面の DJ POWER と同じ値で、`maxDjpower` はその譜面の最大値。プレイした譜面しか返らない
+- 1 回目は全件、2 回目からは `since`（取れた `updatedAt` の最大値）で差分だけ取る。`since` は指定した時刻ちょうどの記録も返すので、`_seen` と比べて変わった記録だけを反映する
+- `song` には持たせず、`snapshot()` で `dj_powers` から `song.dj_power`・`song.dj_power_max` を入れる（曲より後に取れても反映されるようにするため）。表示中の譜面の値が変わったときだけ `_touch()` する
+- 最大値（`dj_power_max`）は SC かどうかとレベルだけで決まる（2026-12-24 に実際の記録で、全レベルについて確認。例外なし）。記録の無い譜面と、OCR の値を先に反映した初クリアの譜面では、取れた記録から集めた `dj_power_limits` で補う
+- NEW RECORD のときは、`PlayRecorder` が OCR で読んだ DJ POWER を `set_dj_power_from_result` で先に反映する（V-Archive に登録されるまで、BEST だけが新しくなるのを防ぐ）。手元の値より低い値と最大値を超える値は、読み間違いとみなして使わない
+- HTML は `st.dj_class.enabled` が false なら欄ごと出さない
 
 ### ジャケット（`JacketStore`）
 

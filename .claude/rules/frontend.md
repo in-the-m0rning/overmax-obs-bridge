@@ -18,14 +18,17 @@ paths:
 - panel の BEST / RATE 欄（`#best`）は、縁取りと影をボタン数・難易度のバッジと同じ（黒の縁取り・白い影・高さ 30px）にしている。表示中の値が 100.00% なら `data-best="pp"`、MAX COMBO なら `"mc"` を左隣の `#mark` につけ（PERFECT PLAY が優先）、`colors.css` が `--mark` に入れた画像を背景に出す。`colors=0` でも出る。resultNoData（「—」）や未プレイではつけない。overlay には同じ欄が無い
   - マークはゲームの選曲画面（自己ベストの右）のスクリーンショットに合わせて描いた SVG で、ゲームの画像は使わない。data URI の SVG では Web フォントを使えないので、文字は Bebas Neue の字形をパスにしてある
   - `panel.html` の下の段は「`8B`・MAXIMUM・`Lv. 15 (15.2)`・PERFECT PLAY・100.00%」で `.tight` にしてちょうど収まる幅なので、`#mark` の大きさや余白を変えたらこの組み合わせで確かめる
+- 譜面ごとの DJ POWER（`#power`。`s.dj_power`）は、`panel.html` では BEST 欄の真上（`#scores` の中に absolute で置き、下の段の高さと `fitChart` の計算に入れない。幅は BEST 欄にそろえる）、`panel_vertical.html` では BEST 欄（`#mark` があればその）左隣、overlay では `#bottom` の BEST の右に出す。`st.dj_class.enabled` が false か `power=0` なら `body.no-power` で消し、そのときの見た目は DJ POWER の欄が無かったときと同じにする
+  - `panel.html` の DJ POWER の幅は、PERFECT PLAY・100.00% のときの BEST 欄（143px）に収まる大きさ。広げると `#mark` に重なる
+  - overlay の `#bottom` は、RESULT・MAX COMBO・NEW RECORD・DJ POWER が並ぶとはみ出すので、`fitBottom` が `.tight` で詰める。`align=right` でも確かめる
 - `colors=0` の意味は 2 つの HTML で違う。panel は属性をつけず、変更前の見た目（アクセント色 1 色＋枠線）に戻る。overlay はボタン数と DLC だけを灰色に戻し、難易度は変更前と同じく色分けする
 - `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰める
-- `panel_vertical.html` は配信レイアウトの縦画面（1080×1920）の楽曲情報パネル（720×300・X20/Y20。上の段の左で、右隣が DJ CLASS）用で、ソースは 720×320・X20/Y0。縦画面の見出しタグは枠の上辺にまたがる（キャンバスの Y6）ので、ソースを 20px 上に広げ、上 17px をキャンバスの地（`--canvas` #161618）、次の 3px を枠の上辺の線で塗って、見出しレイヤーの静的な NOW PLAYING を覆う（OBS では見出しレイヤーより上に置く）。タグの位置・大きさは縦・見出しレイヤーと同じ（`top: 6px; left: 16px`、20px）。中は上の段（`#upper`: ジャケット 168×168 と曲情報・ボタン数・難易度・レベル）と下の段（`#lower`: 右寄せの BEST 欄。幅は中身に合わせる。背景画像の BEST / DJ POWER の 2 欄はパネルの地で覆う）。レイアウト側の寸法が変わったらここも合わせる
+- `panel_vertical.html` は配信レイアウトの縦画面（1080×1920）の楽曲情報パネル（720×300・X20/Y20。上の段の左で、右隣が DJ CLASS）用で、ソースは 720×320・X20/Y0。縦画面の見出しタグは枠の上辺にまたがる（キャンバスの Y6）ので、ソースを 20px 上に広げ、上 17px をキャンバスの地（`--canvas` #161618）、次の 3px を枠の上辺の線で塗って、見出しレイヤーの静的な NOW PLAYING を覆う（OBS では見出しレイヤーより上に置く）。タグの位置・大きさは縦・見出しレイヤーと同じ（`top: 6px; left: 16px`、20px）。中は上の段（`#upper`: ジャケット 168×168 と曲情報・ボタン数・難易度・レベル）と下の段（`#lower`: 右寄せで譜面ごとの DJ POWER と BEST 欄。幅は中身に合わせる。背景画像の BEST / DJ POWER の 2 欄はパネルの地で覆う）。レイアウト側の寸法が変わったらここも合わせる
 - `djclass_vertical.html` は縦画面の DJ CLASS パネル（300×300・X760/Y20）用で、ソースは 300×320・X760/Y0。上 20px の作りとタグの位置は `panel_vertical.html` と同じ。JS は `djclass.html` と同じもの（違うのは DJ CLASS を 2 行まで折り返して縮める `fitClass` と `CLASS_MAX`/`CLASS_MIN` だけ）で、片方を変えたらもう片方も合わせる
 - **`theme=aero`**（`panel` / `djclass` の横・縦の 4 つ。Aero ガラス版の配信レイアウト用）: JS は `<html>` に `theme-aero` をつけるだけで、見た目は各 HTML の `:root.theme-aero …` の CSS で上書きする。既定（ネオブルータリズム）の規則は変えないこと。直すときは、`theme` なしの表示が前と同じままかも確かめる
   - ソースの大きさは背景画像の窓の外形と同じ（横 706×216・454×216、縦 738×296・308×296）。枠とガラスは背景側なので地は塗らない。中身は枠（左右と下 7px、上は横 31px・縦 30px）の内側に収める。見出し（`#tag`）はタイトルバーに描き、左のアイコンは背景側にある
   - 光沢は `--c` から `color-mix()` で作る（白 62% → 白 20% → 47%/50% の境 → 黒 16% → `--c`）。色は `colors.css` のまま。`ink()` は aero のときだけ境目を変え（中くらいの明るさでは白）、選んだ方を `data-ink` に入れて文字の影に使う
-  - `panel` の `#best .bar` / `#best-bar`（自己ベストのバー）は aero だけで表示する。`#mark` は曲情報の右下に重ねるので、出ているときは `:has()` で `#artist`・`.chart` の右を空ける
+  - `panel` のバー（`.bar`）は aero だけで表示する。バーは DJ POWER の欄（`#power-bar`。`dj_power / dj_power_max`）につけ、DJ POWER を出さないとき（`body.no-power`）だけ BEST / RATE の欄（`#best-bar`。RATE の %）につける。`#mark` は曲情報の右下に重ねるので、出ているときは `:has()` で `#artist`・`.chart` の右を空ける
   - `djclass` は、ランクの色が明るいガラスの上では読めないので、`#body::before` の黒い板に載せる。縦は `#mid` を `display: contents` にして、`#body` の grid に並べ直している
 - 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
 - 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない

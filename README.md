@@ -2,7 +2,7 @@
 
 [Overmax](https://github.com/orphera/overmax) が認識した DJMAX RESPECT V の楽曲情報を、OBS に表示するためのブリッジです。
 
-曲名・作曲者・収録DLC・ボタン数と難易度・レベル・V-Archive 非公式難易度・自己ベスト・ジャケット画像を、ブラウザソース・テキストソース・画像ソースで表示できます。ブラウザソースでは、収録DLC・ボタン数・難易度を内容ごとに色分けします。リザルト画面では今回のスコアと NEW RECORD を表示します。自己ベストを更新したときは、リザルト画面のスクリーンショットを自動で保存します。V-Archive のニックネームを設定すると、今プレイしているボタン数の DJ CLASS も表示できます。
+曲名・作曲者・収録DLC・ボタン数と難易度・レベル・V-Archive 非公式難易度・自己ベスト・ジャケット画像を、ブラウザソース・テキストソース・画像ソースで表示できます。ブラウザソースでは、収録DLC・ボタン数・難易度を内容ごとに色分けします。リザルト画面では今回のスコアと NEW RECORD を表示します。自己ベストを更新したときは、リザルト画面のスクリーンショットを自動で保存します。V-Archive のニックネームを設定すると、今プレイしているボタン数の DJ CLASS と、譜面ごとの DJ POWER も表示できます。
 
 ## なぜブリッジが必要か
 
@@ -89,7 +89,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - NOW PLAYING には、Overmax がプレイ画面を認識したときに切り替わります。ゲーム以外のウィンドウを操作しているあいだは Overmax の画面認識が止まりますが、見出しは最後に認識した画面のままです。ブリッジを起動してからまだ画面を認識していないときは CHOOSING になります
 - プレイ中も CHOOSING のままになる（Overmax がプレイ画面を認識できない）環境では、`--select-grace 60` をつけると、選曲画面から画面認識が途切れて 60 秒たったときに NOW PLAYING にします。ただし、選曲画面のまま 60 秒以上ほかのウィンドウを操作したときも NOW PLAYING になります
 - 下の段が入りきらない譜面では、余白と文字を自動で少し詰めます
-- レイアウトの BEST / DJ POWER 欄は使わず、その場所を曲名の表示に回しています（DJ POWER は Overmax から取得できないため）
+- V-Archive のニックネームを設定すると（→「[設定](#設定)」）、自己ベストの欄のすぐ上に、その譜面の DJ POWER を表示します（→「[譜面ごとの DJ POWER](#譜面ごとの-dj-power)」）。設定していなければ欄ごと出しません
 - 曲を選ぶ前は「選曲中…」と表示します
 - 収録パック名は省略せずに表示します（例: `VE5` → `V EXTENSION 5`、`TQ` → `TECHNIKA TUNE & Q`）。名前はブリッジに入っている対応表から決めます。対応表に無い新しいパックは Overmax の `cache/dlcs.json` の名前を使い（ポータブル版の Overmax では `bridge.ini` の [`overmax_dir`](#overmax-を一緒に起動する) の設定が必要）、それも見つからなければ DLC コードを表示します
 
@@ -98,6 +98,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `palette=pop` / `lime` / `pink` / `cyan` | 配色（レイアウトの palette と同じものを指定。既定 `pop`） |
 | `accent=6EE7F2` | アクセント色を直接指定（`#` なし） |
 | `best=0` | 自己ベストの欄を出さない（リザルト画面の RATE は出る） |
+| `power=0` | 譜面ごとの DJ POWER の欄を出さない |
 | `result=0` | リザルト画面で結果を表示しない |
 | `jacket=0` | ジャケットを表示しない |
 | `colors=0` | 色分けをしない（アクセント色 1 色と枠線の表示。MAX COMBO / PERFECT PLAY のマークは変わらない） |
@@ -112,8 +113,22 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - **縦・見出しレイヤーより上に置いてください。** 縦画面の見出しタグは枠の上辺にまたがっているので、ソースは枠より 20px 上（Y0）から始まり、見出しレイヤーの「NOW PLAYING」を覆って、CHOOSING / NOW PLAYING / RESULT / NEW RECORD! のタグを同じ位置に出します
   - ソースの上 17px はキャンバスの地の色（`#161618`）、次の 3px は枠の上辺の線、残りの 300px がパネル本体です。背景レイヤーと同じ色なので、重ねても見た目は変わりません
 - パネル本体は不透明で、背景画像の `[楽曲タイトル]` などの仮テキストを覆い隠します。枠の左右・下の線と色付きの影は背景画像側のものが見えます
-- 上の段にジャケット（168 × 168）と曲名・作曲者・ボタン数・難易度・レベル、下の段の右端に自己ベスト（リザルト画面では RATE）を出します。BEST 欄の幅は数値が収まる幅です。背景画像の下の段にある BEST / DJ POWER の 2 つの欄は、パネルの地の色で覆います（曲ごとの DJ POWER は出しません）
+- 上の段にジャケット（168 × 168）と曲名・作曲者・ボタン数・難易度・レベル、下の段の右端に自己ベスト（リザルト画面では RATE）を出します。BEST 欄の幅は数値が収まる幅です。背景画像の下の段にある BEST / DJ POWER の 2 つの欄は、パネルの地の色で覆います
+- V-Archive のニックネームを設定すると、自己ベストの左隣に[譜面ごとの DJ POWER](#譜面ごとの-dj-power) を出します
 - 長い曲名は 40px から 24px まで自動で縮小します
+
+## 譜面ごとの DJ POWER
+
+表示中の譜面（曲・ボタン数・難易度）の DJ POWER を、V-Archive に登録されている自分の記録から取得して表示します。`varchive.json` の[設定](#設定)は DJ CLASS と共通で、DJ CLASS のパネルを使わない場合も設定が必要です。
+
+- 表示する場所は、`/panel` では自己ベストの欄の上、`/panel-vertical` では自己ベストの左、`/`（楽曲カード）では自己ベストの右です。`theme=aero` では、どちらのパネルも自己ベストの左に、バーと並べて出します。テキストソースでは `obs_text\dj_power.txt` を読み込みます
+- ゲームのリザルト画面と同じく、小数第 4 位まで表示します（1 譜面の最大は 100 前後）。DJ CLASS パネルの DJ POWER（TOP 100 の合計から換算した値）とは別の値です
+- V-Archive に記録の無い譜面（未プレイなど）は「—」になります。RATE が低く、V-Archive が DJ POWER を 0 としている記録は「0.0000」と出ます
+- 表示するのは自己ベストの DJ POWER です。リザルト画面でも、今回のプレイの値ではありません
+- 起動したときに 4 つのボタン数の記録をすべて取得し、その後は [DJ CLASS](#いつ取得するか) と同じタイミングで、新しく更新された記録だけを取得します
+- 自己ベストを更新したときは、V-Archive に記録が登録されると表示が変わります。[プレイ記録の OCR](#ocr-の準備) が使えるときは、登録を待たず、リザルト画面から読み取った DJ POWER をすぐに表示します
+- その譜面の DJ POWER の最大値は、`/state.json` の `song.dj_power_max` で確認できます。最大値は SC かどうかとレベルで決まるので、記録の無い譜面でも、同じレベルの記録がどれかの譜面にあれば分かります
+- 表示しないときは、ブラウザソースの URL に `?power=0` をつけます
 
 ## 縦画面レイアウト用の DJ CLASS パネル（`djclass_vertical.html`）
 
@@ -141,7 +156,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
    }
    ```
 
-3. ブリッジを起動し直す。ブリッジの画面に `DJ CLASS 6B: HIGH CLASS II（DJ POWER 7,400.1000）` のような行が出れば取得できています
+3. ブリッジを起動し直す。ブリッジの画面に `DJ CLASS 6B: HIGH CLASS II（DJ POWER 7,400.1000）` のような行が出れば取得できています。譜面ごとの DJ POWER は `DJ POWER 6B: V-Archive から 300 譜面の記録を取得しました` のような行で確認できます
 4. OBS でブラウザソースを追加する: URL `http://127.0.0.1:30250/djclass`、幅 440・高さ 216、位置 X1456・Y840。**見出しレイヤーより上に置いてください**（左上のタグが CLASS UP! に変わるのを見せるため。タグは見出しレイヤーの DJ CLASS と同じ位置・大きさです）。レイアウトの palette を pop 以外にしているときは、URL に `?palette=lime` などを付けます
 
 - ニックネームは日本語・韓国語でもかまいません。bat やショートカットに書くと文字化けするので、`varchive.json` に書きます（`--varchive-nickname` でも指定できます）
@@ -215,7 +230,8 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 - ソースの大きさは、背景画像の窓と同じです。窓の枠・ガラス・アイコンは背景画像側にあり、ソースは透明な地に文字と部品だけを描きます。背景画像より上に置いてください。見出しも描くので、見出しレイヤーは要りません
 - 窓の見出しが CHOOSING / NOW PLAYING / RESULT / NEW RECORD!、DJ CLASS / CLASS UP! に切り替わります。NEW RECORD! と CLASS UP! は、オレンジ色で光ります
-- 自己ベスト（リザルト画面では RATE）は、数値の左にバーも出します。MAX COMBO / PERFECT PLAY のマークはバーの右上に出ます
+- [譜面ごとの DJ POWER](#譜面ごとの-dj-power) にはバーがつき、自己ベスト（リザルト画面では RATE）と横に並びます。バーは、その譜面の最大の DJ POWER に対する、自分の DJ POWER の割合です
+- V-Archive の設定をしていないときと `power=0` のときは、自己ベスト（RATE）の方にバーがつきます。MAX COMBO / PERFECT PLAY のマークは、自己ベストの数値の上に出ます
 - DJ CLASS のランクの色は明るいガラスの上では読みにくいので、クラス名とエンブレムは黒いガラスの板に載せます
 - `palette` は使いません。収録パック・ボタン数・難易度・ランクの色は、ほかの見た目と同じ [colors.css](#色分けcolorscss) の色です。`accent=1C93D6` で DJ POWER の欄の色を変えられます。ほかのパラメータは同じように使えます
 - フォントは Windows の Segoe UI とメイリオです
@@ -229,6 +245,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `compact=1` | 1 行表示 |
 | `align=right` | 右寄せ（ジャケットも右側） |
 | `best=0` | 自己ベストを隠す |
+| `power=0` | [譜面ごとの DJ POWER](#譜面ごとの-dj-power) を隠す |
 | `floor=0` | V-Archive 非公式難易度を隠す |
 | `dlc=0` | 収録DLC を隠す（`compact=1` のときは常に隠れる） |
 | `colors=0` | ボタン数・収録DLC を色分けしない（難易度の色分けは残る） |
@@ -279,7 +296,7 @@ Overmax の曲名は V-Archive のデータそのままなので、韓国語の�
 
 ## 出力ファイル（`obs_text/`）
 
-`now_playing.txt`、`title.txt`、`composer.txt`、`chart.txt`、`level.txt`、`floor.txt`、`best_rate.txt`、`dlc.txt`、`result.txt`、`scene.txt`、`dj_class.txt`（[DJ CLASS](#dj-classdjclasshtml) を設定したときだけ）、`jacket.jpg`
+`now_playing.txt`、`title.txt`、`composer.txt`、`chart.txt`、`level.txt`、`floor.txt`、`best_rate.txt`、`dj_power.txt`（[譜面ごとの DJ POWER](#譜面ごとの-dj-power)。V-Archive の設定をしたときだけ）、`dlc.txt`、`result.txt`、`scene.txt`、`dj_class.txt`（[DJ CLASS](#dj-classdjclasshtml) を設定したときだけ）、`jacket.jpg`
 
 ## NEW RECORD の判定
 
@@ -399,11 +416,11 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `--ocr-test IMAGE` | スクリーンショットを OCR して結果を表示し、終了する |
 | `--screenshot-dir DIR` | NEW RECORD のリザルト画面の保存先（既定 `screenshots`） |
 | `--no-screenshot` | NEW RECORD のときにリザルト画面のスクリーンショットを保存しない |
-| `--varchive-config PATH` | DJ CLASS の設定ファイル（既定 `varchive.json`） |
+| `--varchive-config PATH` | DJ CLASS・DJ POWER の設定ファイル（既定 `varchive.json`） |
 | `--varchive-nickname NAME` | V-Archive のニックネーム（`varchive.json` より優先） |
 | `--varchive-token TOKEN` | V-Archive Open API の照会トークン（`varchive.json` より優先） |
-| `--djclass-interval 秒` | DJ CLASS を問い合わせ直す間隔（最小 60、既定 60） |
-| `--no-djclass` | DJ CLASS を取得しない |
+| `--djclass-interval 秒` | DJ CLASS・DJ POWER を問い合わせ直す間隔（最小 60、既定 60） |
+| `--no-djclass` | DJ CLASS と譜面ごとの DJ POWER を取得しない |
 
 ## HTTP エンドポイント
 
@@ -458,9 +475,11 @@ OCR の CPU 使用量は、合成したリザルト画面（カウントアッ�
 
 Overmax の自動起動は、Overmax の代わりのテスト用プログラム（`overmax.exe` という名前にしたもの）で、Python 版・exe 版の両方について、起動していないときだけ起動すること、ブリッジを止めても Overmax が残ること、exe 版の一時フォルダが DLL の検索先として Overmax に引き継がれないこと、起動後 30 秒は接続の警告を出さないことを確認しています。実際の Overmax の起動は未確認です。
 
-DJ CLASS は、V-Archive Open API の Wiki にある応答の形を再現したテスト用のサーバーで、ボタン数の切り替え・リザルト後の取り直し・CLASS UP の表示・NO DATA・取得失敗時に前回の値を残すこと・旧パスへの切り替え・ニックネームが見つからないときの表示を確認しています。実際の V-Archive からの取得と、トークンでの取得（`Authorization` ヘッダーの形式が Wiki に書かれていない）は未確認です。
+DJ CLASS は、V-Archive Open API の Wiki にある応答の形を再現したテスト用のサーバーで、ボタン数の切り替え・リザルト後の取り直し・CLASS UP の表示・NO DATA・取得失敗時に前回の値を残すこと・旧パスへの切り替え・ニックネームが見つからないときの表示を確認しています。実際の V-Archive からの取得は、トークンを設定した状態で、DJ CLASS と譜面ごとの DJ POWER の両方を確認しています。
+
+譜面ごとの DJ POWER は、プレイ記録の CSV にあるゲーム画面の値と 59 譜面で比べ、57 譜面で一致し、残りの 2 譜面は V-Archive の自己ベストのほうが高い値でした。新しい記録だけの取得・取得に失敗したときの動作・NEW RECORD のあとの取り直しは、テスト用のサーバーで確認しています。リザルト画面から読み取った値をすぐに表示する動作は、実際のプレイでは未確認です。
 
 ## 謝辞
 
 - [Overmax](https://github.com/orphera/overmax)（楽曲の認識と IPC）
-- [V-Archive](https://v-archive.net)（楽曲データ・ジャケット画像・DJ CLASS。[Open API](https://github.com/djmax-in/openapi/wiki)）
+- [V-Archive](https://v-archive.net)（楽曲データ・ジャケット画像・DJ CLASS・DJ POWER。[Open API](https://github.com/djmax-in/openapi/wiki)）

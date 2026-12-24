@@ -23,6 +23,7 @@ HTML と JSON を配信することでその問題を回避します。
   6. DJ CLASS:          http://127.0.0.1:30250/djclass    (今のボタン数の DJ CLASS。V-Archive Open API から取得。
                                                            varchive.json にニックネームを書いたときだけ。
                                                            縦画面用は /djclass-vertical)
+  7. 譜面ごとの DJ POWER: 楽曲情報のパネルに表示             (V-Archive Open API から取得。DJ CLASS と同じ設定で有効になる)
 
 必要なもの: Python 3.8 以降（追加パッケージ不要）
 プレイ記録にスコア・判定数・DJ POWER を入れる場合のみ requirements-ocr.txt のパッケージが必要（result_ocr.py）
@@ -444,6 +445,10 @@ PLAY_SCENES = ("Gameplay", "Paused")
 DEFAULT_SELECT_GRACE = 0.0
 
 
+# 譜面 1 つ分の (DJ POWER, その譜面の最大値)。分からない値は None
+DjPower = Tuple[Optional[float], Optional[float]]
+
+
 def chart_key(d: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
     return tuple(d.get(k) for k in CHART_KEYS) if d else None
 
@@ -477,6 +482,11 @@ class BridgeState:
         self.dj_class_enabled = False
         self.dj_class_nickname: Optional[str] = None
         self.dj_class: Dict[str, Dict[str, Any]] = {}
+        # 譜面ごとの DJ POWER（V-Archive）。ボタン数 → {(song_id, 難易度): (DJ POWER, その譜面の最大値)}
+        self.dj_powers: Dict[str, Dict[Tuple[Any, Any], DjPower]] = {}
+        # レベルごとの DJ POWER の最大値。(SC か, レベル) → 最大値。V-Archive はプレイした譜面しか返さないので、
+        # 取れた記録から集めておき、記録の無い譜面の最大値に使う（最大値は SC かどうかとレベルだけで決まる）
+        self.dj_power_limits: Dict[Tuple[bool, Any], float] = {}
         # 最後に見た譜面のボタン数（曲が検出されていないあいだも、DJ CLASS の表示を続けるため）
         self.last_mode: Optional[str] = None
         self.version = 0
@@ -725,8 +735,49 @@ class BridgeState:
                 self.dj_class[mode] = cur
                 self._touch()
 
+    def merge_dj_powers(self, mode: str, powers: Dict[Tuple[Any, Any], DjPower],
+                        limits: Dict[Tuple[bool, Any], float]) -> None:
+        """V-Archive から取れた譜面ごとの DJ POWER を反映する（渡された譜面だけを書き換える）"""
+        with self._lock:
+            before = self._dj_power_locked()
+            self.dj_powers.setdefault(mode, {}).update(powers)
+            self.dj_power_limits.update(limits)
+            if self._dj_power_locked() != before:  # 表示中の譜面の値が変わったときだけ描き直す
+                self._touch()
+
+    def set_dj_power_from_result(self, song_id: Any, mode: Any, diff: Any, level: Any, power: float) -> bool:
+        """NEW RECORD のリザルト画面から読んだ DJ POWER を反映する。V-Archive に記録が登録されるまでのあいだ、
+        BEST だけが新しくなって DJ POWER が前の値のまま残るのを防ぐ。
+
+        読み間違いを表示しないよう、手元の値より低い値と、譜面の最大値を超える値は使わない
+        """
+        with self._lock:
+            if not self.dj_class_enabled or mode not in DJCLASS_MODES:
+                return False
+            table = self.dj_powers.setdefault(mode, {})
+            old, limit = table.get((song_id, diff), (None, None))
+            if limit is None:
+                limit = self.dj_power_limits.get((diff == "SC", level))
+            if (old is not None and power <= old) or (limit is not None and power > limit):
+                return False
+            table[(song_id, diff)] = (power, limit)
+            self._touch()
+            return True
+
+    def _dj_power_locked(self) -> DjPower:
+        """表示中の譜面の (DJ POWER, 最大値)。未プレイ・未取得なら DJ POWER は None"""
+        if not self.song:
+            return None, None
+        diff = self.song.get("diff")
+        table = self.dj_powers.get(self.song.get("mode") or "") or {}
+        power, limit = table.get((self.song.get("song_id"), diff), (None, None))
+        if limit is None:
+            limit = self.dj_power_limits.get((diff == "SC", self.song.get("level")))
+        return power, limit
+
     def snapshot(self) -> Dict[str, Any]:
         with self._lock:
+            power, power_max = self._dj_power_locked()
             return {
                 "bridge": "overmax-obs-bridge",
                 "protocol": PROTOCOL_ID,
@@ -735,7 +786,7 @@ class BridgeState:
                 "scene": self.scene,
                 "display_scene": self.display_scene,
                 "phase": self.phase,
-                "song": dict(self.song) if self.song else None,
+                "song": dict(self.song, dj_power=power, dj_power_max=power_max) if self.song else None,
                 "result": dict(self.result) if self.result else None,
                 "dj_class": {
                     "enabled": self.dj_class_enabled,
@@ -1330,6 +1381,9 @@ class PlayRecorder:
         if rec is None and last_img is not None:
             saved_img = self._save_failed(last_img)
         row = self.build_row(snap, rec, status, entered_ms)
+        if row["is_new_record"] and row["dj_power"] is not None:
+            self.state.set_dj_power_from_result(
+                row["song_id"], row["mode"], row["diff"], row["level"], row["dj_power"])
         if self.writer is not None:
             path = self.writer.append(row)
             if path is not None:
@@ -1457,6 +1511,7 @@ def text_outputs(snap: Dict[str, Any]) -> Dict[str, str]:
         "level.txt": "" if s.get("level") is None else str(s["level"]),
         "floor.txt": s.get("floor_name") or "",
         "best_rate.txt": best,
+        "dj_power.txt": fmt_power(s.get("dj_power"), ""),  # 今の譜面の DJ POWER（varchive.json を設定したときだけ）
         "dlc.txt": s.get("dlc_name") or s.get("dlc") or "",
         "result.txt": result,
         "scene.txt": snap.get("scene") or "",
@@ -1602,7 +1657,7 @@ def jacket_file_loop(state: BridgeState, jackets: JacketStore, out_path: Optiona
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# DJ CLASS（V-Archive Open API から取得）
+# DJ CLASS と譜面ごとの DJ POWER（V-Archive Open API から取得）
 # ─────────────────────────────────────────────────────────────────────────────
 
 def load_varchive_config(args: argparse.Namespace) -> Tuple[str, str, Optional[Path]]:
@@ -1621,14 +1676,17 @@ def load_varchive_config(args: argparse.Namespace) -> Tuple[str, str, Optional[P
     except FileNotFoundError:
         pass
     except (OSError, ValueError) as e:
-        log(f"{path} を読めません（{e}）。DJ CLASS の表示は無効になります")
+        log(f"{path} を読めません（{e}）。DJ CLASS と DJ POWER の表示は無効になります")
     nickname = (args.varchive_nickname or str(cfg.get("nickname") or "")).strip()
     token = (args.varchive_token or str(cfg.get("token") or "")).strip()
     return nickname, token, used
 
 
 class VArchiveClient:
-    """V-Archive Open API の「유저 DJ CLASS 조회 API V2」を呼ぶ。外部通信なのでシステムのプロキシ設定に従う（OPENER は使わない）"""
+    """V-Archive Open API の「유저 DJ CLASS 조회 API V2」と「유저 기록 조회 API V2」を呼ぶ。
+    外部通信なのでシステムのプロキシ設定に従う（OPENER は使わない）"""
+
+    MAX_RECORDS_BYTES = 16 * 1024 * 1024  # 記録は 1 譜面 300 バイトほどで、全譜面をプレイしていると 1 MB を超えうる
 
     def __init__(self, api_base: str, nickname: str, token: str) -> None:
         self.api_base = api_base.rstrip("/")
@@ -1644,48 +1702,64 @@ class VArchiveClient:
         # Wiki の V2 のパス。Wiki の curl の例は v2 の無い旧パスなので、V2 が JSON を返さなければそちらも試す
         return [f"/api/v2/archive/{n}/djClass/{button}", f"/api/archive/{n}/djClass/{button}"]
 
-    def fetch(self, button: int) -> Tuple[int, Optional[Dict[str, Any]]]:
+    def _get(self, path: str, max_bytes: int = 256 * 1024) -> Tuple[int, Any]:
         """(HTTP ステータス, JSON) を返す。通信できなかったときは (0, None)、JSON でなければ (ステータス, None)"""
         headers = {"Content-Type": "application/json", "Accept": "application/json",
                    "User-Agent": "overmax-obs-bridge/1.1"}
         if self.token:
             headers["Authorization"] = self.token
+        req = urllib.request.Request(self.api_base + path, headers=headers)
+        try:
+            with self._opener.open(req, timeout=10.0) as resp:
+                status, raw = resp.status, resp.read(max_bytes)
+        except urllib.error.HTTPError as e:  # エラーも JSON（success: false と errorCode）で返る
+            status = e.code
+            try:
+                raw = e.read(256 * 1024)
+            except Exception:  # noqa: BLE001
+                raw = b""
+        except Exception:  # noqa: BLE001 - 名前解決の失敗・タイムアウトなど
+            return 0, None
+        try:
+            return status, json.loads(raw.decode("utf-8"))
+        except ValueError:
+            return status, None
+
+    def fetch(self, button: int) -> Tuple[int, Optional[Dict[str, Any]]]:
+        """DJ CLASS を取る。戻り値は _get と同じ"""
         paths = self._paths(button)
-        status, body = 0, None
+        status = 0
         for i in range(self._path_index, len(paths)):
-            req = urllib.request.Request(self.api_base + paths[i], headers=headers)
-            try:
-                with self._opener.open(req, timeout=10.0) as resp:
-                    status, raw = resp.status, resp.read(256 * 1024)
-            except urllib.error.HTTPError as e:  # エラーも JSON（success: false と errorCode）で返る
-                status = e.code
-                try:
-                    raw = e.read(256 * 1024)
-                except Exception:  # noqa: BLE001
-                    raw = b""
-            except Exception:  # noqa: BLE001 - 名前解決の失敗・タイムアウトなど
-                return 0, None
-            try:
-                body = json.loads(raw.decode("utf-8"))
-            except ValueError:
-                body = None
+            status, body = self._get(paths[i])
             if isinstance(body, dict) and ("success" in body or "errorCode" in body):
                 self._path_index = i
                 return status, body
-            if status == 429:
-                return status, None
+            if status in (0, 429):
+                break
         return status, None
 
+    def fetch_records(self, button: int, since: Optional[str]) -> Tuple[int, Optional[Dict[str, Any]]]:
+        """譜面ごとの記録（DJ POWER を含む）を取る。since（ISO 8601）を渡すと、それ以降に更新された記録だけ。戻り値は _get と同じ"""
+        if self.token:
+            path = f"/api/v2/open-token/archive/button/{button}"
+        else:
+            path = f"/api/v2/archive/{urllib.parse.quote(self.nickname, safe='')}/button/{button}"
+        if since:
+            path += "?" + urllib.parse.urlencode({"since": since})
+        status, body = self._get(path, self.MAX_RECORDS_BYTES)
+        return status, body if isinstance(body, dict) else None
 
-def fmt_power(v: Any) -> str:
-    """DJ POWER（djPowerConversion。最大 10,000）を小数第 4 位まで。djclass.html と同じ"""
-    return f"{v:,.4f}" if isinstance(v, (int, float)) else "-"
+
+def fmt_power(v: Any, missing: str = "-") -> str:
+    """DJ POWER（DJ CLASS の djPowerConversion と、譜面ごとの djpower）を小数第 4 位まで。各 HTML と同じ"""
+    return f"{v:,.4f}" if isinstance(v, (int, float)) else missing
 
 
 class DjClassFetcher:
-    """V-Archive から 4B / 5B / 6B / 8B の DJ CLASS を取って BridgeState に入れるスレッド。
+    """V-Archive から 4B / 5B / 6B / 8B の DJ CLASS と、譜面ごとの DJ POWER を取って BridgeState に入れるスレッド。
 
     - 起動時に全ボタンを取り、その後は interval 秒ごとに取り直す。今のボタン数を先に取る
+    - 譜面ごとの DJ POWER は、最初だけ全部の記録を取り、2 回目からは前回より後に更新された記録だけを取る
     - 自己ベストを更新した（NEW RECORD の）リザルトから選曲画面に戻ったら、そのボタン数をすぐ取り直す。
       記録を更新していないプレイでは DJ POWER は変わらないので、取り直さない
     - V-Archive は同時に呼ぶと 429 を返すことがあるので、必ず 1 件ずつ順番に呼ぶ
@@ -1700,14 +1774,75 @@ class DjClassFetcher:
         self.client = client
         self.interval = interval
         self._warned: Dict[str, str] = {}  # 同じエラーを何度もログに出さない
+        self._hold_until = 0.0  # 429 のあと、この時刻（time.monotonic）まですべての問い合わせを止める
+        self._since: Dict[str, str] = {}  # ボタン数ごとの、取れた記録の一番新しい更新日時
+        self._seen: Dict[Tuple[str, int, str], Tuple[Any, ...]] = {}  # 譜面ごとの、最後に V-Archive から取れた値
 
     def _warn(self, key: str, msg: str) -> None:
         if self._warned.get(key) != msg:
+            known = msg in self._warned.values()  # DJ CLASS と DJ POWER の両方で同じエラーになったときは 1 回だけ出す
             self._warned[key] = msg
-            log(msg)
+            if not known:
+                log(msg)
 
-    def fetch_mode(self, mode: str) -> Tuple[bool, float]:
-        """1 ボタン分を取る。戻り値は (成功したか, 次に取るまでの秒数)"""
+    def _failed(self, kind: str, what: str, status: int, code: Any) -> Tuple[str, float]:
+        """取得に失敗した理由をログに出す。戻り値は (エラーの種類, 次に取るまでの秒数)"""
+        if code == 101:
+            self._warn(f"{kind}:all", f"V-Archive にニックネーム「{self.client.nickname}」が見つかりません。"
+                                      f"{VARCHIVE_CONFIG_NAME} の nickname を確認してください")
+            return "nickname_not_found", self.interval
+        if status in (401, 403):
+            self._warn(f"{kind}:all", f"V-Archive がトークンを受け付けませんでした（HTTP {status}）。"
+                                      f"{VARCHIVE_CONFIG_NAME} の token を確認してください")
+            return f"http_{status}", self.interval
+        if status == 429:
+            self._warn(f"{kind}:all", f"V-Archive から 429 Too Many Requests が返りました。{self.BACKOFF_429:g} 秒待ちます")
+            self._hold_until = time.monotonic() + self.BACKOFF_429
+            return "rate_limited", self.BACKOFF_429
+        why = "通信できません" if status == 0 else f"HTTP {status}" + (f" / errorCode {code}" if code else "")
+        self._warn(what, f"{what} を取得できませんでした（{why}）。{self.RETRY_SEC:g} 秒後に再試行します")
+        return "unavailable" if status == 0 else f"http_{status}", self.RETRY_SEC
+
+    def _succeeded(self, kind: str, what: str) -> None:
+        self._warned.pop(what, None)
+        self._warned.pop(f"{kind}:all", None)
+
+    def fetch_powers(self, mode: str) -> float:
+        """1 ボタン分の、譜面ごとの DJ POWER を取る。戻り値は次に取るまでの秒数"""
+        what = f"DJ POWER {mode}"
+        since = self._since.get(mode)
+        status, body = self.client.fetch_records(int(mode[0]), since)
+        records = body.get("records") if body and body.get("success") else None
+        if status != 200 or not isinstance(records, list):
+            return self._failed("power", what, status, body.get("errorCode") if body else None)[1]
+        self._succeeded("power", what)
+        powers: Dict[Tuple[Any, Any], DjPower] = {}
+        limits: Dict[Tuple[bool, Any], float] = {}
+        latest = since or ""
+        for r in records:
+            song_id, diff, power = r.get("title"), r.get("pattern"), r.get("djpower")  # title は曲名ではなく song_id
+            if not isinstance(song_id, int) or not isinstance(diff, str) or not isinstance(power, (int, float)):
+                continue
+            power_max, updated = r.get("maxDjpower"), r.get("updatedAt")
+            if isinstance(power_max, (int, float)) and r.get("level") is not None:
+                limits[(diff == "SC", r["level"])] = power_max
+            if isinstance(updated, str):
+                latest = max(latest, updated)
+            # since は指定した時刻ちょうどの記録も返すので、前に取った記録がまた届く。変わっていなければ反映しない
+            # （リザルト画面から読んだ新しい DJ POWER を、V-Archive の古い記録で上書きしないため）
+            value = (power, power_max, updated)
+            if self._seen.get((mode, song_id, diff)) != value:
+                self._seen[(mode, song_id, diff)] = value
+                powers[(song_id, diff)] = (power, power_max if isinstance(power_max, (int, float)) else None)
+        if latest:
+            self._since[mode] = latest
+        self.state.merge_dj_powers(mode, powers, limits)
+        if powers:
+            log(f"{what}: V-Archive から {len(powers)} 譜面の記録を{'更新' if since else '取得'}しました")
+        return self.interval
+
+    def fetch_mode(self, mode: str) -> float:
+        """1 ボタン分の DJ CLASS を取る。戻り値は次に取るまでの秒数"""
         status, body = self.client.fetch(int(mode[0]))
         code = body.get("errorCode") if isinstance(body, dict) else None
         if status == 200 and isinstance(body, dict) and body.get("success"):
@@ -1717,8 +1852,7 @@ class DjClassFetcher:
                     "power_conversion": body.get("djPowerConversion"), "max_power": body.get("maxDjPower"),
                     "no_data": False}
             prev = self.state.set_dj_class(mode, info)
-            self._warned.pop(mode, None)
-            self._warned.pop("all", None)
+            self._succeeded("class", f"DJ CLASS {mode}")
             if prev is not None:
                 if prev.get("dj_class"):
                     cls = (info["dj_class"] if prev.get("dj_class") == info["dj_class"]
@@ -1727,56 +1861,42 @@ class DjClassFetcher:
                         f"（DJ POWER {fmt_power(prev.get('power_conversion'))} → {fmt_power(info['power_conversion'])}）")
                 else:
                     log(f"DJ CLASS {mode}: {info['dj_class']}（DJ POWER {fmt_power(info['power_conversion'])}）")
-            return True, self.interval
+            return self.interval
         if code == 111:  # そのボタンの DJ CLASS 情報が無い（記録が足りない）
             if self.state.set_dj_class(mode, {"no_data": True}) is not None:
                 log(f"DJ CLASS {mode}: V-Archive にこのボタンの DJ CLASS がありません")
-            return True, self.interval
-        if code == 101:
-            self.state.set_dj_class_error(mode, "nickname_not_found")
-            self._warn("all", f"V-Archive にニックネーム「{self.client.nickname}」が見つかりません。"
-                              f"{VARCHIVE_CONFIG_NAME} の nickname を確認してください")
-            return False, self.interval
-        if status in (401, 403):
-            self.state.set_dj_class_error(mode, f"http_{status}")
-            self._warn("all", f"V-Archive がトークンを受け付けませんでした（HTTP {status}）。"
-                              f"{VARCHIVE_CONFIG_NAME} の token を確認してください")
-            return False, self.interval
-        if status == 429:
-            self.state.set_dj_class_error(mode, "rate_limited")
-            self._warn("all", f"V-Archive から 429 Too Many Requests が返りました。{self.BACKOFF_429:g} 秒待ちます")
-            return False, self.BACKOFF_429
-        why = "通信できません" if status == 0 else f"HTTP {status}" + (f" / errorCode {code}" if code else "")
-        self.state.set_dj_class_error(mode, "unavailable" if status == 0 else f"http_{status}")
-        self._warn(mode, f"DJ CLASS {mode} を取得できませんでした（{why}）。{self.RETRY_SEC:g} 秒後に再試行します")
-        return False, self.RETRY_SEC
+            return self.interval
+        error, wait = self._failed("class", f"DJ CLASS {mode}", status, code)
+        self.state.set_dj_class_error(mode, error)
+        return wait
 
     def run(self, stop: threading.Event) -> None:
-        due = {m: 0.0 for m in DJCLASS_MODES}  # ボタンごとの次に取る時刻（time.monotonic）
-        hold_until = 0.0                        # 429 のあとはすべて止める
+        jobs = [(fetch, m) for fetch in (self.fetch_mode, self.fetch_powers) for m in DJCLASS_MODES]
+        due = {job: 0.0 for job in jobs}  # 次に取る時刻（time.monotonic）
         seen_pb, _ = self.state.pb_return()
         while not stop.is_set():
             now = time.monotonic()
             pb_seq, pb_mode = self.state.pb_return()
             if pb_seq != seen_pb:
                 seen_pb = pb_seq
-                if pb_mode in due:
-                    log(f"DJ CLASS {pb_mode}: 自己ベストを更新して選曲画面に戻ったので取り直します")
-                    due[pb_mode] = min(due[pb_mode], now)
+                if pb_mode in DJCLASS_MODES:
+                    log(f"DJ CLASS・DJ POWER {pb_mode}: 自己ベストを更新して選曲画面に戻ったので取り直します")
+                    for job in jobs:
+                        if job[1] == pb_mode:
+                            due[job] = min(due[job], now)
             current = self.state.dj_class_mode()
-            ready = [m for m in DJCLASS_MODES if due[m] <= now] if now >= hold_until else []
+            ready = [job for job in jobs if due[job] <= now] if now >= self._hold_until else []
             if not ready:
                 stop.wait(1.0)
                 continue
-            mode = current if current in ready else ready[0]
+            job = next((j for j in ready if j[1] == current), ready[0])
+            fetch, mode = job
             try:
-                ok, wait = self.fetch_mode(mode)
-            except Exception as e:  # noqa: BLE001 - DJ CLASS の失敗でブリッジ本体を止めない
-                log(f"DJ CLASS {mode} の取得中にエラーが起きました: {e!r}")
-                ok, wait = False, self.RETRY_SEC
-            due[mode] = time.monotonic() + wait
-            if not ok and wait == self.BACKOFF_429:
-                hold_until = due[mode]
+                wait = fetch(mode)
+            except Exception as e:  # noqa: BLE001 - 取得の失敗でブリッジ本体を止めない
+                log(f"V-Archive からの取得中にエラーが起きました（{mode}）: {e!r}")
+                wait = self.RETRY_SEC
+            due[job] = time.monotonic() + wait
             stop.wait(self.GAP)
 
 
@@ -1961,13 +2081,13 @@ def main() -> int:
     ap.add_argument("--no-screenshot", action="store_true",
                     help="NEW RECORD のときにリザルト画面のスクリーンショットを保存しない")
     ap.add_argument("--varchive-config",
-                    help=f"DJ CLASS 用の設定ファイル（既定: スクリプト（exe）と同じ場所の {VARCHIVE_CONFIG_NAME}）")
+                    help=f"DJ CLASS・DJ POWER 用の設定ファイル（既定: スクリプト（exe）と同じ場所の {VARCHIVE_CONFIG_NAME}）")
     ap.add_argument("--varchive-nickname", help=f"V-Archive のニックネーム（{VARCHIVE_CONFIG_NAME} より優先）")
     ap.add_argument("--varchive-token", help=f"V-Archive Open API の照会トークン（{VARCHIVE_CONFIG_NAME} より優先）")
     ap.add_argument("--varchive-api", default=DEFAULT_VARCHIVE_API, help=argparse.SUPPRESS)  # 動作確認用
     ap.add_argument("--djclass-interval", type=float, default=DEFAULT_DJCLASS_INTERVAL,
-                    help=f"DJ CLASS を V-Archive に問い合わせ直す間隔（秒、最小 60。既定: {DEFAULT_DJCLASS_INTERVAL:g}）")
-    ap.add_argument("--no-djclass", action="store_true", help="DJ CLASS を取得しない")
+                    help=f"DJ CLASS・DJ POWER を V-Archive に問い合わせ直す間隔（秒、最小 60。既定: {DEFAULT_DJCLASS_INTERVAL:g}）")
+    ap.add_argument("--no-djclass", action="store_true", help="DJ CLASS と譜面ごとの DJ POWER を取得しない")
     ap.add_argument("--ocr-test", metavar="IMAGE",
                     help="リザルト画面のスクリーンショットを OCR して結果を表示し、終了する（動作確認用）")
     args = ap.parse_args()
@@ -2046,7 +2166,7 @@ def main() -> int:
             fetcher = DjClassFetcher(state, VArchiveClient(args.varchive_api, nickname, token),
                                      max(60.0, args.djclass_interval))
             threading.Thread(target=fetcher.run, args=(stop,), daemon=True).start()
-            djclass_note = f"{'トークン' if token else nickname} の DJ CLASS を V-Archive から取得します"
+            djclass_note = f"{'トークン' if token else nickname} の DJ CLASS と譜面ごとの DJ POWER を V-Archive から取得します"
         else:
             djclass_note = f"無効。{cfg_path or SCRIPT_DIR / VARCHIVE_CONFIG_NAME} に nickname を書くと有効になります"
 

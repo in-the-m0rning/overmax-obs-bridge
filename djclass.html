@@ -142,19 +142,21 @@
   :root.theme-aero, :root.theme-aero body { width: 454px; height: 216px; }
   :root.theme-aero {
     --aero: "Segoe UI", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+    --aero-head: "Meiryo", "メイリオ", "Segoe UI", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;  /* 見出し */
     --text: #0A2238; --aero-hot: #F08A1E; --aero-up: #5DAA1C;
   }
   :root.theme-aero body { font-family: var(--aero); }
   :root.theme-aero #panel { width: 454px; height: 216px; padding: 40px 17px 15px 17px; background: none; display: block; }
-  /* 見出しは窓のタイトルバーの文字。左のアイコンは背景画像にある */
+  /* 見出しは窓のタイトルバーの文字。左のアイコンは背景画像にある。
+     背景画像の日本語の見出し（ゲーム画面など）と同じメイリオで、文字の下端もそろえてある（top と行の高さで決まる） */
   :root.theme-aero #tag {
-    left: 37px; top: 0; height: 31px; padding: 0; display: flex; align-items: center;
+    left: 37px; top: 1px; height: 31px; padding: 0;
     background: none; border: 0; box-shadow: none; transform: none;
-    font: 600 18px/1 var(--aero); letter-spacing: 0; color: var(--text); text-shadow: 0 0 5px #fff, 0 0 8px #fff, 0 0 12px #fff, 0 0 16px #fff;
+    font: 700 18px/31px var(--aero-head); letter-spacing: 0; color: var(--text); text-shadow: 0 0 5px #fff, 0 0 8px #fff, 0 0 12px #fff, 0 0 16px #fff;
   }
   /* 更新したときは、タスクバーの通知のようにオレンジで光らせる */
   :root.theme-aero #tag.up {
-    --c: var(--aero-hot); top: 4px; height: 22px; padding: 0 11px; border-radius: 5px; color: #fff;
+    --c: var(--aero-hot); top: 4px; height: 22px; line-height: 25px; padding: 0 11px; border-radius: 5px; color: #fff;
     text-shadow: 0 1px 2px #6B3300, 0 0 2px #6B3300; animation: aero-flash 1.2s ease-in-out infinite;
     background-color: var(--c);
     background-image:

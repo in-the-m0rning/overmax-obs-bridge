@@ -15,20 +15,34 @@
 
 /* ═══ win9x ═══════════════════════════════════════════════════ */
 :root.theme-aero.theme-win9x {
-  --aero: "Microsoft Sans Serif", "MS UI Gothic", "MS PGothic", "Malgun Gothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
-  --aero-head: "Microsoft Sans Serif", "MS UI Gothic", "MS PGothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+  --aero: "MS UI Gothic", "MS PGothic", "Malgun Gothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+  --aero-head: "MS UI Gothic", "MS PGothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
   --text: #000000; --sub: #404040;
   /* 出っぱった縁とくぼんだ縁（どちらも 2px） */
   --w-raise: inset -1px -1px 0 #0A0A0A, inset 1px 1px 0 #FFFFFF, inset -2px -2px 0 #808080, inset 2px 2px 0 #DFDFDF;
   --w-sink: inset 1px 1px 0 #808080, inset -1px -1px 0 #FFFFFF, inset 2px 2px 0 #0A0A0A, inset -2px -2px 0 #DFDFDF;
+  /* 文字を、昔の低解像度の画面のようなドットにするフィルター。
+     --dot1: 輪郭のなめらかさをなくして 1px のドットにする（小さい文字用）
+     --dot2: 2 × 2px を 1 ドットとして、粗く描く（22px くらいからの太い文字用。それより小さいと読めない） */
+  --dot1: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><filter id='p' color-interpolation-filters='sRGB'><feComponentTransfer><feFuncA type='linear' slope='255' intercept='-133'/></feComponentTransfer></filter></svg>#p");
+  --dot2: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><filter id='p' color-interpolation-filters='sRGB'><feConvolveMatrix order='2' kernelMatrix='1 1 1 1' divisor='4' targetX='0' targetY='0' result='v'/><feFlood x='0' y='0' width='1' height='1'/><feOffset x='0' y='0' width='2' height='2'/><feTile result='g'/><feComposite in='v' in2='g' operator='in'/><feComponentTransfer result='s'><feFuncA type='linear' slope='255' intercept='-135'/></feComponentTransfer><feOffset dx='1' result='x'/><feMerge result='r'><feMergeNode in='s'/><feMergeNode in='x'/></feMerge><feOffset dy='1' result='y'/><feMerge><feMergeNode in='r'/><feMergeNode in='y'/></feMerge></filter></svg>#p");
 }
-/* 見出し。aero のメイリオと文字の上下の寸法が違うので、背景画像の見出しと下端がそろうよう 1px 上げる */
+/* 地のある部品（ボタン・見出し・吹き出し）は、文字だけにかかるよう JS（setLabel）が .t で包む。#pack（ゲームのバッジ）にはかけない */
+:root.theme-aero.theme-win9x :is(.t, #artist, #floor, .h, #src, #power-pct, #title.small, #class.small, #class.none, #status) { filter: var(--dot1); }
+:root.theme-aero.theme-win9x :is(#title, #class:not(.none), #lv):not(.small) { filter: var(--dot2); }
+:root.theme-aero.theme-win9x #scores :is(#power, #best) .v, :root.theme-aero.theme-win9x #lower :is(#power, #best) .v, :root.theme-aero.theme-win9x #power-value > span { filter: var(--dot2); }
+:root.theme-aero.theme-win9x #power-value > span { display: inline-block; }
+/* 粗いドットでは 24px より小さい数字が読みにくいので、少し大きくする */
+:root.theme-aero.theme-win9x #scores #power .v { font-size: 24px; }
+:root.theme-aero.theme-win9x .bottom #power .frac { font-size: .78em; }
+/* 見出し。MS UI ゴシックは aero のメイリオと文字の上下の寸法が違うので、背景画像の見出しと下端がそろうよう
+   位置（margin-top）と行の高さで合わせる（横 22px・縦 23px） */
 :root.theme-aero.theme-win9x #tag { margin-top: -1px; font-weight: 700; color: #FFFFFF; text-shadow: none; }
+:root.theme-aero:is(.theme-win9x, .theme-winxp):not(:has(#above)) #tag:not(.pb, .up) { line-height: 32px; }
 :root.theme-aero.theme-win9x #tag:is(.pb, .up) {
-  margin: 0; top: 5px; height: 21px; line-height: 21px; padding: 0 9px; border-radius: 0; color: #000000; text-shadow: none;
+  margin: 0; top: 5px; height: 21px; line-height: 22px; padding: 0 9px; border-radius: 0; color: #000000; text-shadow: none;
   background: #FFFF00; box-shadow: inset 0 0 0 1px #000000; animation: win9x-flash 1.2s step-end infinite;
 }
-:root.theme-aero.theme-win9x:has(#above) #tag:is(.pb, .up) { line-height: 22px; }
 @keyframes win9x-flash { 0%, 100% { background: #FFFF00; } 50% { background: #FFFFFF; } }
 
 /* 楽曲情報 */
@@ -59,30 +73,29 @@
 /* DJ CLASS: 黒い表示部（CD プレーヤーの時間表示のような液晶）と、白い入力欄の DJ POWER */
 :root.theme-aero.theme-win9x #body::before { border-radius: 0; background: #000000; box-shadow: var(--w-sink); }
 :root.theme-aero.theme-win9x #src { color: #00FF00; }
-:root.theme-aero.theme-win9x #class { filter: none; color: var(--tier, #00FF00); }
+:root.theme-aero.theme-win9x #class { color: var(--tier, #00FF00); }
 :root.theme-aero.theme-win9x #class[data-tier="lord"] { color: transparent; }
 :root.theme-aero.theme-win9x #class.none { color: #00FF00; }
 :root.theme-aero.theme-win9x .bottom #power { border-radius: 0; background: none; box-shadow: none; color: var(--text); text-shadow: none; }
 :root.theme-aero.theme-win9x .bottom #power .h { padding: 0; color: var(--text); }
 :root.theme-aero.theme-win9x .bottom #power .v { flex: 1 1 auto; align-self: stretch; justify-content: flex-end; margin-left: 12px; padding: 0 12px; background: #FFFFFF; box-shadow: var(--w-sink); }
-:root.theme-aero.theme-win9x:has(#above) .bottom #power .v { margin-left: 0; margin-top: 3px; line-height: 44px; }
+:root.theme-aero.theme-win9x:has(#above) .bottom #power .v { margin-left: 0; margin-top: 3px; line-height: 46px; }
 :root.theme-aero.theme-win9x #gain { border-radius: 0; background: #FFFFE1; box-shadow: inset 0 0 0 1px #000000; color: #000000; text-shadow: none; }
 :root.theme-aero.theme-win9x #status { color: #000000; text-shadow: none; }
 
 /* ═══ winxp ═══════════════════════════════════════════════════ */
 :root.theme-aero.theme-winxp {
-  --aero: "Tahoma", "MS UI Gothic", "MS PGothic", "Malgun Gothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
-  --aero-head: "Trebuchet MS", "MS UI Gothic", "MS PGothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+  --aero: "MS UI Gothic", "MS PGothic", "Malgun Gothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+  --aero-head: "MS UI Gothic", "MS PGothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
   --text: #000000; --sub: #46443A; --aero-hot: #F0861E;
 }
 :root.theme-aero.theme-winxp #tag { margin-top: -1px; font-weight: 700; color: #FFFFFF; text-shadow: 1px 1px 1px #0A2A7C; }
 /* 更新したときは、点滅するタスクバーのボタンのようなオレンジ */
 :root.theme-aero.theme-winxp #tag:is(.pb, .up) {
-  margin: 0; line-height: 23px; border-radius: 3px; color: #FFFFFF; text-shadow: 1px 1px 1px #7A3200;
+  margin: 0; line-height: 24px; border-radius: 3px; color: #FFFFFF; text-shadow: 1px 1px 1px #7A3200;
   background: linear-gradient(180deg, #FFC98A 0, #F79A3C 14%, #EE8420 55%, #DD6A08 100%);
   box-shadow: inset 0 0 0 1px #B65400, inset 1px 1px 0 1px rgba(255, 255, 255, .45);
 }
-:root.theme-aero.theme-winxp:has(#above) #tag:is(.pb, .up) { line-height: 24px; }
 
 /* 楽曲情報 */
 :root.theme-aero.theme-winxp #jacket-box { border-radius: 0; background: #FFFFFF; box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px #7F9DB9; }
@@ -123,7 +136,7 @@
 :root.theme-aero.theme-winxp .bottom #power { border-radius: 0; background: none; box-shadow: none; color: var(--text); text-shadow: none; }
 :root.theme-aero.theme-winxp .bottom #power .h { padding: 0; color: #0046D5; }
 :root.theme-aero.theme-winxp .bottom #power .v { flex: 1 1 auto; align-self: stretch; justify-content: flex-end; margin-left: 12px; padding: 0 12px; background: #FFFFFF; box-shadow: inset 0 0 0 1px #7F9DB9; }
-:root.theme-aero.theme-winxp:has(#above) .bottom #power .v { margin-left: 0; margin-top: 3px; line-height: 45px; }
+:root.theme-aero.theme-winxp:has(#above) .bottom #power .v { margin-left: 0; margin-top: 3px; line-height: 46px; }
 /* +DJ POWER は、通知領域の吹き出しのような薄い黄色 */
 :root.theme-aero.theme-winxp #gain { border-radius: 5px; background: #FFFFE1; box-shadow: inset 0 0 0 1px #000000; color: #000000; text-shadow: none; }
 :root.theme-aero.theme-winxp #status { color: #000000; text-shadow: none; }

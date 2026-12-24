@@ -33,8 +33,10 @@ paths:
   - `djclass` は、ランクの色が明るいガラスの上では読めないので、`#body::before` の黒い板に載せる。縦は `#mid` を `display: contents` にして、`#body` の grid に並べ直している
 - **`theme=win9x` / `winxp` / `winvista`**（Windows 95/98・XP・Vista 風の配信レイアウト用。同じ 4 つ）: JS（`WIN_THEMES`）が `<html>` に `theme-aero` と `theme-win9x` などの両方をつける。並びと大きさは各 HTML の `:root.theme-aero …` をそのまま使い、`themes.css` の `:root.theme-aero.theme-win9x …` が色・形・フォントだけを上書きする。aero の寸法を変えると 4 つの見た目すべてに効くので、全部で確かめる
   - ソースの大きさ・位置は aero と同じ。窓の枠・地・アイコンは背景画像側。`win9x`・`winxp` の地は不透明の灰色・ベージュ、`winvista` は暗いガラス（文字は白）
-  - 見出しは背景画像の見出しと同じフォントで、文字の下端も aero と同じ高さ（横 22px・縦 23px）にそろえる。`win9x`（Microsoft Sans Serif）と `winxp`（Trebuchet MS）はメイリオより 1px 下に出るので `margin-top: -1px`
+  - 見出しは背景画像の見出しと同じフォントで、文字の下端も aero と同じ高さ（横 22px・縦 23px）にそろえる。`win9x` と `winxp` は MS UI ゴシックで、メイリオと文字の上下の寸法（MS UI ゴシックは 0.859 : 0.141）が違うので、`margin-top` と `line-height` で合わせている
   - 縦画面のパネルだけの調整は `:root…:has(#above)` で分ける（`#above` は縦の 2 つにだけある）。`#power` は panel（ただの文字）と djclass（欄）で役割が違うので、djclass の方は `.bottom #power` で指定する
+  - `win9x` の文字は、SVG フィルター（`themes.css` の `--dot1` = 1px のドット、`--dot2` = 2×2px のドット）で低解像度の画面のように描く。フィルターは要素全体にかかるので、地のある部品（見出し・ボタン・吹き出し）は JS の `setLabel` が文字を `.t` で包み、`.t` だけにかける（`win9x` 以外では包まない）。`--dot2` は 24px より小さい文字では読めないので、曲名と DJ CLASS は縮めて 24px 未満になったら `.small` をつけて `--dot1` にする
+  - `--dot2` をかける要素は `display: inline` にしない（位置が小数になり、点を拾う格子がずれて文字が消える。`inline-block` ならよい）
   - `win9x` の `#power-pct` は、バーの上で白・外で紺になるよう、`--pct`（JS が入れる割合）を境にしたグラデーションを文字の形に切り抜いている
 - 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
 - 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない

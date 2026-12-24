@@ -252,7 +252,8 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 - 出す内容と動きは Aero ガラス版と同じです。NEW RECORD! と CLASS UP! のとき、見出しは `win9x` では黄色と白で点滅し、`winxp`・`winvista` ではオレンジになります。DJ POWER が最大値のとき、バーは金色（`win9x` は黄色）になります
 - 色と形は `themes.css` にまとめてあります。書き換えて保存し、OBS でソースを右クリック →「更新」すると反映されます（ブリッジの再起動は不要）
 - `accent` で変えられるのは、`win9x` ではバーの色、`winvista` では DJ CLASS パネルの DJ POWER の欄の色です
-- フォントは、`win9x` が Microsoft Sans Serif、`winxp` が Tahoma（見出しは Trebuchet MS）で、日本語はどちらも MS UI Gothic です。`winvista` は Aero ガラス版と同じ Segoe UI とメイリオです。どれも Windows に入っています
+- `win9x` の文字は、昔の低解像度の画面のように、なめらかさのないドットで描きます。曲名・DJ CLASS・大きい数字は 2 × 2px を 1 ドットとした粗い文字、小さい文字は 1px のドットです。粗さは `themes.css` の `--dot1`・`--dot2` を使っている規則で変えられます（`filter: none` にするとなめらかになります）
+- フォントは、`win9x` と `winxp` が MS UI ゴシック（MS UI Gothic）です。`winvista` は Aero ガラス版と同じ Segoe UI とメイリオです。どれも Windows に入っています
 - `themes.css` は、この見た目に対応した版のブリッジが配信します。`git pull` したあとは、ブリッジを起動し直してください（exe 版は再ビルド）。起動し直すまでは Aero ガラス版の見た目になります
 
 ## オーバーレイの URL パラメータ

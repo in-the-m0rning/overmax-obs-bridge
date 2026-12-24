@@ -340,6 +340,15 @@
 
   const DIFF_NAMES = { NM: "NORMAL", HD: "HARD", MX: "MAXIMUM", SC: "SC" };
   const $ = id => document.getElementById(id);
+  // win9x は文字だけを粗いドットで描く（themes.css の .t）。地のある部品の文字は span で包んで、地にはかからないようにする
+  const setLabel = (el, text) => {
+    el.textContent = text;
+    if (theme !== "win9x" || !text) return;
+    const t = document.createElement("span");
+    t.className = "t";
+    t.textContent = text;
+    el.replaceChildren(t);
+  };
   const title = $("title"), jacketImg = $("jacket");
   const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");
   const fmtPower = v => (typeof v === "number" ? v.toFixed(4) : "—");  // ゲームのリザルト画面と同じ小数第 4 位まで
@@ -377,6 +386,7 @@
       size -= 1;
       title.style.fontSize = size + "px";
     }
+    title.classList.toggle("small", size < 24);  // win9x: 小さい文字は粗くしない（読めなくなるため）
   }
 
   // 下の段がはみ出すときは、全体を詰める
@@ -421,13 +431,14 @@
 
     if (!s) {
       document.body.classList.add("idle");
-      $("tag").textContent = sceneTag;
+      setLabel($("tag"), sceneTag);
       $("tag").classList.remove("pb");
       $("pack").textContent = "";
       paint($("pack"), "dlc", null);
       title.textContent = "選曲中…";
       title.classList.add("idle");
       title.style.fontSize = "30px";
+      title.classList.remove("small");
       $("artist").textContent = "";
       setJacket(null);
       lastKey = "";
@@ -442,15 +453,15 @@
     const showResult = opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff;
     // RATE が 80% 未満のプレイは Overmax が結果を送らないので、リザルト画面にいるだけで見出しを RESULT にする
     const resultNoData = opt.result && inResult && !showResult;
-    $("tag").textContent = showResult ? (r.is_pb ? "NEW RECORD!" : "RESULT") : (resultNoData ? "RESULT" : sceneTag);
+    setLabel($("tag"), showResult ? (r.is_pb ? "NEW RECORD!" : "RESULT") : (resultNoData ? "RESULT" : sceneTag));
     $("tag").classList.toggle("pb", !!(showResult && r.is_pb));
 
     $("pack").textContent = s.dlc_name || s.dlc || "";
     title.textContent = s.title || "";
     title.classList.remove("idle");
     $("artist").textContent = s.composer || "";
-    $("mode").textContent = s.mode || "";
-    $("diff").textContent = DIFF_NAMES[s.diff] || s.diff || "";
+    setLabel($("mode"), s.mode || "");
+    setLabel($("diff"), DIFF_NAMES[s.diff] || s.diff || "");
     // 色分け（収録DLC はパックごと、ボタン数・難易度は値ごと。色は colors.css）
     paint($("pack"), "dlc", s.dlc);
     paint($("mode"), "mode", s.mode);

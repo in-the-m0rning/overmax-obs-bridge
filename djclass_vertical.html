@@ -278,6 +278,15 @@
   if (!opt.power) document.body.classList.add("no-power");
 
   const $ = id => document.getElementById(id);
+  // win9x は文字だけを粗いドットで描く（themes.css の .t）。地のある部品の文字は span で包んで、地にはかからないようにする
+  const setLabel = (el, text) => {
+    el.textContent = text;
+    if (theme !== "win9x" || !text) return;
+    const t = document.createElement("span");
+    t.className = "t";
+    t.textContent = text;
+    el.replaceChildren(t);
+  };
   const CLASS_MAX = AERO ? 30 : 34, CLASS_MIN = 18;  // DJ CLASS の文字の大きさ（長い名前はここまで縮める）
   const CLASS_H = AERO ? 62 : Infinity;  // 2 行のときの高さの上限（aero は黒い板の下端に付かないようにする）
   const UP_MS = 15000;  // 上がったときの演出を出す時間
@@ -335,7 +344,7 @@
   // DJ CLASS は 2 行まで折り返す。単語がはみ出すか 3 行以上になるときは 34px → 18px まで縮める
   function fitClass() {
     const el = $("class");
-    if (el.classList.contains("none")) { el.style.fontSize = ""; return; }
+    if (el.classList.contains("none")) { el.style.fontSize = ""; el.classList.remove("small"); return; }
     let size = CLASS_MAX;
     const over = () => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().height > Math.min(size * 1.15 * 2 + 1, CLASS_H);
     el.style.fontSize = size + "px";
@@ -343,6 +352,7 @@
       size -= 1;
       el.style.fontSize = size + "px";
     }
+    el.classList.toggle("small", size < 24);  // win9x: 小さい文字は粗くしない（読めなくなるため）
   }
 
   function swap(mode) {
@@ -361,7 +371,7 @@
     upKey = key;
     clearTimeout(upTimer);
     const tag = $("tag"), gain = $("gain");
-    const reset = () => { tag.textContent = "DJ CLASS"; tag.classList.remove("up"); gain.classList.remove("show"); };
+    const reset = () => { setLabel(tag, "DJ CLASS"); tag.classList.remove("up"); gain.classList.remove("show"); };
     reset();
     const left = d && d.changed_ms ? d.changed_ms + UP_MS - Date.now() : 0;
     if (left <= 0) return;
@@ -371,11 +381,11 @@
     const classUp = d.prev_class && d.dj_class && d.prev_class !== d.dj_class && !(diff !== null && diff < 0);
     if (!classUp && !(diff > 0)) return;  // 下がったとき（記録の削除など）は何も出さない
     if (classUp) {
-      tag.textContent = "CLASS UP!";
+      setLabel(tag, "CLASS UP!");
       tag.classList.add("up");
     }
     if (diff > 0) {
-      gain.textContent = "+" + fmtGain(diff);
+      setLabel(gain, "+" + fmtGain(diff));
       gain.classList.add("show");
     }
     upTimer = setTimeout(reset, left);
@@ -413,7 +423,7 @@
     const mode = opt.mode || dc.mode || "";
     const d = (dc.modes || {})[mode];
 
-    $("mode").textContent = mode;
+    setLabel($("mode"), mode);
     paint($("mode"), "mode", mode);
 
     // 値が無いあいだもパネルは出したまま（背景画像の仮テキストを覆うため）

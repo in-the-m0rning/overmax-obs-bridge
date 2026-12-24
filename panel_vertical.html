@@ -278,6 +278,17 @@
     background: radial-gradient(ellipse at 62% 50%, rgba(255, 255, 255, .55) 0, rgba(255, 255, 255, 0) 42%),
                 linear-gradient(180deg, #CAECC8 0, #74CE72 47%, #2CAA28 50%, #5DC65A 100%);
   }
+  /* DJ POWER がその譜面の最大値（100%）のときは金色 */
+  :root.theme-aero .bar i.full {
+    background: radial-gradient(ellipse at 62% 50%, rgba(255, 255, 255, .60) 0, rgba(255, 255, 255, 0) 42%),
+                linear-gradient(180deg, #FFF3C2 0, #FFD95C 47%, #E9A800 50%, #FFCB3A 100%);
+  }
+  /* DJ POWER のバーの中の %。緑・金・空きのどの上でも読めるよう、濃い文字に白い光をつける */
+  :root.theme-aero #power-pct {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 700 19px/1 var(--aero); font-variant-numeric: tabular-nums; color: var(--text);
+    text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 5px rgba(255, 255, 255, .9);
+  }
   :root.theme-aero #status { right: 14px; bottom: 9px; }
 
   #status { position: absolute; right: 8px; bottom: 4px; font-size: 14px; color: var(--sub); display: none; }
@@ -303,7 +314,7 @@
       </div>
     </div>
     <div id="lower">
-      <span id="power"><span class="h">DJ POWER</span><span class="bar"><i id="power-bar"></i></span><span class="v" id="power-value"></span></span>
+      <span id="power"><span class="h">DJ POWER</span><span class="bar"><i id="power-bar"></i><b id="power-pct"></b></span><span class="v" id="power-value"></span></span>
       <span id="mark"></span>
       <span id="best"><span class="h"><span id="best-label">BEST</span></span><span class="bar"><i id="best-bar"></i></span><span class="v" id="best-value"></span></span>
     </div>
@@ -485,9 +496,14 @@
     // この譜面の DJ POWER（V-Archive の記録。リザルト画面でも自己ベストの値）。V-Archive の設定が無ければ欄ごと出さない
     document.body.classList.toggle("no-power", !opt.power || !(st.dj_class && st.dj_class.enabled));
     $("power-value").textContent = fmtPower(s.dj_power);
-    // aero のバー: その譜面の最大の DJ POWER に対する割合
-    $("power-bar").style.width = (typeof s.dj_power === "number" && s.dj_power_max > 0
-      ? Math.max(0, Math.min(100, s.dj_power / s.dj_power_max * 100)) : 0) + "%";
+    // aero のバー: その譜面の最大の DJ POWER に対する割合。最大値（小数第 4 位まで同じ）なら金色にする。
+    // 最大値に届いていないのに 100.00% と出ないよう、% は小数第 3 位を切り捨てる
+    const hasPower = typeof s.dj_power === "number" && s.dj_power_max > 0;
+    const full = hasPower && Math.round(s.dj_power * 1e4) >= Math.round(s.dj_power_max * 1e4);
+    const ratio = !hasPower ? 0 : (full ? 100 : Math.max(0, s.dj_power / s.dj_power_max * 100));
+    $("power-bar").style.width = ratio + "%";
+    $("power-bar").classList.toggle("full", full);
+    $("power-pct").textContent = hasPower ? (Math.floor(ratio * 100 + 1e-6) / 100).toFixed(2) + "%" : "";
 
     setJacket(s.song_id);
     const key = [s.song_id, s.mode, s.diff].join("|");

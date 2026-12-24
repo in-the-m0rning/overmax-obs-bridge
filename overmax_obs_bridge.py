@@ -443,6 +443,10 @@ PLAY_SCENES = ("Gameplay", "Paused")
 # Overmax はゲームのウィンドウが非アクティブになると Unknown を送ってキャプチャを止めるので、有効にすると、
 # 選曲画面のまま OBS やブラウザを操作しているだけでプレイ中になってしまう。そのため既定では使わない
 DEFAULT_SELECT_GRACE = 0.0
+# NEW RECORD のスコアは、譜面の DJ POWER が分かるまで見せずに待ち、同時に表示する（OCR と V-Archive の設定があるとき）。
+# DJ POWER は OCR で読むので、Overmax から届くスコアより 5〜6 秒ほど遅れて分かるため
+RESULT_HOLD_MAX = 10.0   # この秒数を過ぎたら、DJ POWER を待たずにスコアを出す
+RESULT_HOLD_LEFT = 5.0   # DJ POWER を読めないままリザルト画面を抜けたとき、V-Archive から取れるのを待つ秒数
 
 
 # 譜面 1 つ分の (DJ POWER, その譜面の最大値)。分からない値は None
@@ -475,6 +479,11 @@ class BridgeState:
         # リザルト画面に入るたびに 1 増える番号（プレイ記録を 1 プレイにつき 1 回だけ書くための目印）
         self.result_seq = 0
         self.result_entered_ms = 0
+        # NEW RECORD のスコアを DJ POWER と同時に出すための保留（_update_hold_locked）。保留中も song・result には
+        # 新しい値を入れておき、snapshot() で見せる値だけを前のままにする（判定やプレイ記録には新しい値が要るため）
+        self.hold_enabled = False
+        self._hold: Optional[Dict[str, Any]] = None
+        self._hold_done_seq = 0  # PlayRecorder が読み終えた（か諦めた）リザルトの番号。これ以前のリザルトでは保留しない
         # NEW RECORD のリザルトから選曲画面に戻った回数と、そのリザルトのボタン数（DJ CLASS を取り直す合図）
         self.pb_return_seq = 0
         self.pb_return_mode: Optional[str] = None
@@ -562,10 +571,85 @@ class BridgeState:
         return True
 
     def update_phase(self) -> None:
-        """時間の経過だけで変わる phase（select_grace が有効なとき、Unknown が続いたらプレイ中）を反映する。定期的に呼ぶ"""
+        """時間の経過だけで変わる phase（select_grace が有効なとき、Unknown が続いたらプレイ中）と、
+        スコアの保留の時間切れを反映する。定期的に呼ぶ"""
         with self._lock:
-            if self._update_phase_locked():
+            expired = self._hold is not None and self._now() >= self._hold["until"]
+            if expired:
+                self._release_hold_locked()
+            if self._update_phase_locked() or expired:
                 self._touch()
+        if expired:
+            log("DJ POWER がまだ分からないので、スコアを先に表示しました")
+
+    def enable_result_hold(self) -> int:
+        """NEW RECORD のスコアを DJ POWER と同時に出すようにする（PlayRecorder の OCR の準備ができたら呼ぶ）。
+
+        戻り値は今の result_seq。このリザルトまでは PlayRecorder が読まないので保留しない
+        """
+        with self._lock:
+            self.hold_enabled = True
+            self._hold_done_seq = self.result_seq
+            return self.result_seq
+
+    def end_result_hold(self, seq: int, wait: float = 0.0) -> None:
+        """PlayRecorder が seq 番のリザルトを読み終えた（か諦めた）ので、保留していたスコアを出す。
+
+        wait を渡すと、すぐには出さず、その秒数まで V-Archive から DJ POWER が取れるのを待つ
+        """
+        with self._lock:
+            self._hold_done_seq = max(self._hold_done_seq, seq)
+            if self._hold is None or self._hold["seq"] > seq:
+                return
+            if wait > 0:
+                self._hold["until"] = min(self._hold["until"], self._now() + wait)
+            else:
+                self._release_hold_locked()
+                self._touch()
+
+    def _release_hold_locked(self) -> None:
+        """保留をやめる。同じ結果はリザルト画面にいる間に何度も届くので、このリザルトではもう保留しない"""
+        if self._hold is not None:
+            self._hold_done_seq = max(self._hold_done_seq, self._hold["seq"])
+            self._hold = None
+
+    def _update_hold_locked(self, key: Tuple[Any, ...], prev: Optional[Dict[str, Any]],
+                            result: Dict[str, Any], decided: bool) -> None:
+        """リザルトが届いたときに、スコアを保留するか決める（自己ベストを書き換える前に呼ぶ）。
+
+        保留するのは NEW RECORD のときと、NEW RECORD かどうかがまだ分からないとき（先に出すと、あとで隠すことになるため）。
+        記録を更新していないプレイでは DJ POWER は変わらないので、待たずに出す
+        """
+        if not result["is_pb"] and decided:
+            if self._hold is not None and self._hold["key"] == key:
+                self._hold = None
+                self._touch()
+            return
+        if self._hold is not None and self._hold["key"] == key:
+            return
+        if not result["is_pb"] and prev is not None:
+            return  # もう出している
+        if (not self.hold_enabled or not self.dj_class_enabled or key[1] not in DJCLASS_MODES
+                or not self.display_scene.startswith("Result") or self.result_seq <= self._hold_done_seq):
+            return
+        best = {k: self.song.get(k) for k in ("best_rate", "is_max_combo")} if (
+            self.song and chart_key(self.song) == key) else {}
+        self._hold = {
+            "seq": self.result_seq, "key": key, "until": self._now() + RESULT_HOLD_MAX,
+            "best": best,  # 更新する前の自己ベスト
+            # もう出していた結果（NEW RECORD と分かる前のもの）は、同じ RATE ならそのまま出しておく
+            "result": prev if prev and prev.get("rate") == result["rate"] else None,
+        }
+
+    def _shown_locked(self) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """表示する (楽曲情報, 結果)。保留中の譜面では、自己ベストと結果を更新する前のものにする"""
+        song, result, hold = self.song, self.result, self._hold
+        if hold is not None:
+            if song and chart_key(song) == hold["key"]:
+                song = dict(song, **hold["best"])
+            if result and chart_key(result) == hold["key"]:
+                result = hold["result"]
+        return song, result
 
     def pb_return(self) -> Tuple[int, Optional[str]]:
         """(NEW RECORD のリザルトから選曲画面に戻った回数, そのボタン数)"""
@@ -633,6 +717,7 @@ class BridgeState:
                 "is_pb": is_pb,
                 "ts_ms": int(time.time() * 1000),
             }
+            self._update_hold_locked(key, prev, result, local_pb is not None or overmax_pb is not None)
             changed = {k: v for k, v in result.items() if k != "ts_ms"} != \
                 ({k: v for k, v in prev.items() if k != "ts_ms"} if prev else None)
             self.result = result
@@ -743,13 +828,16 @@ class BridgeState:
             self.dj_powers.setdefault(mode, {}).update(powers)
             self.dj_power_limits.update(limits)
             if self._dj_power_locked() != before:  # 表示中の譜面の値が変わったときだけ描き直す
+                if self._hold is not None and self.song and chart_key(self.song) == self._hold["key"]:
+                    self._release_hold_locked()  # DJ POWER が分かったので、保留していたスコアも同時に出す
                 self._touch()
 
     def set_dj_power_from_result(self, song_id: Any, mode: Any, diff: Any, level: Any, power: float) -> bool:
         """NEW RECORD のリザルト画面から読んだ DJ POWER を反映する。V-Archive に記録が登録されるまでのあいだ、
         BEST だけが新しくなって DJ POWER が前の値のまま残るのを防ぐ。
 
-        読み間違いを表示しないよう、手元の値より低い値と、譜面の最大値を超える値は使わない
+        読み間違いを表示しないよう、手元の値より低い値と、譜面の最大値を超える値は使わない。
+        保留していたスコアも、ここで同時に出す（version を 1 回だけ増やし、HTML が同じ描画で切り替えるようにする）
         """
         with self._lock:
             if not self.dj_class_enabled or mode not in DJCLASS_MODES:
@@ -761,6 +849,8 @@ class BridgeState:
             if (old is not None and power <= old) or (limit is not None and power > limit):
                 return False
             table[(song_id, diff)] = (power, limit)
+            if self._hold is not None and self._hold["key"] == (song_id, mode, diff):
+                self._release_hold_locked()
             self._touch()
             return True
 
@@ -778,6 +868,7 @@ class BridgeState:
     def snapshot(self) -> Dict[str, Any]:
         with self._lock:
             power, power_max = self._dj_power_locked()
+            song, result = self._shown_locked()
             return {
                 "bridge": "overmax-obs-bridge",
                 "protocol": PROTOCOL_ID,
@@ -786,8 +877,8 @@ class BridgeState:
                 "scene": self.scene,
                 "display_scene": self.display_scene,
                 "phase": self.phase,
-                "song": dict(self.song, dj_power=power, dj_power_max=power_max) if self.song else None,
-                "result": dict(self.result) if self.result else None,
+                "song": dict(song, dj_power=power, dj_power_max=power_max) if song else None,
+                "result": dict(result) if result else None,
                 "dj_class": {
                     "enabled": self.dj_class_enabled,
                     "nickname": self.dj_class_nickname,
@@ -1258,7 +1349,8 @@ class PlayRecorder:
             except Exception as e:  # noqa: BLE001
                 log(f"OCR を初期化できませんでした（{e}）。Overmax から取れる列だけ記録します")
                 self.reader, self.disabled_reason = None, f"init:{type(e).__name__}"
-        seen = self.state.record_snapshot()["seq"]
+        # DJ POWER を読めるときだけ、NEW RECORD のスコアを DJ POWER が分かるまで待たせる
+        seen = self.state.enable_result_hold() if self.reader is not None else self.state.record_snapshot()["seq"]
         while not stop.is_set():
             # リザルト画面に入ったらすぐ起きる（timeout は stop を見るためだけ）
             if self.state.wait_result_seq(seen, 0.5) == seen:
@@ -1269,6 +1361,7 @@ class PlayRecorder:
                 self._record_play(seen, snap["entered_ms"], stop)
             except Exception as e:  # noqa: BLE001 - 記録の失敗でブリッジ本体を止めない
                 log(f"プレイ記録の保存中にエラーが起きました: {e!r}")
+                self.state.end_result_hold(seen)
 
     def _record_play(self, seq: int, entered_ms: int, stop: threading.Event) -> None:
         started = time.time()
@@ -1369,6 +1462,7 @@ class PlayRecorder:
         if not snap["song"]:
             if self.writer is not None:
                 log("リザルト画面を認識しましたが楽曲情報が無いため、プレイ記録は保存しませんでした")
+            self.state.end_result_hold(seq)
             return
         if confirmed:
             rec, status = confirmed
@@ -1384,6 +1478,11 @@ class PlayRecorder:
         if row["is_new_record"] and row["dj_power"] is not None:
             self.state.set_dj_power_from_result(
                 row["song_id"], row["mode"], row["diff"], row["level"], row["dj_power"])
+        # DJ POWER を読めなかったときも、スコアは出す。リザルト画面を抜けていれば、NEW RECORD の取り直し（DjClassFetcher）で
+        # V-Archive から取れることがあるので、少しだけ待つ
+        now_snap = self.state.record_snapshot()
+        left = now_snap["seq"] != seq or not now_snap["in_result"]
+        self.state.end_result_hold(seq, RESULT_HOLD_LEFT if left and row["dj_power"] is None else 0.0)
         if self.writer is not None:
             path = self.writer.append(row)
             if path is not None:

@@ -28,9 +28,13 @@
     emblem=0                     エンブレムを出さない
     colors=0                     ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字）
     debug=1                      未設定・未取得のときに理由を表示
+    theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
 
   ボタン数の色とクラス名の文字色（ランクごと）は colors.css で変更できます（ほかの HTML と共通）。
   エンブレムは、ブリッジと同じフォルダの djclass_emblems/ に置いた画像（{ランク}.png）を表示します。
+
+  theme=aero のとき: ソースは 幅 308 ・高さ 296 ／ 位置 X759・Y9。窓の枠とガラスは背景画像側にあり、地は透明です（見出しレイヤーは使わない）。
+  palette は使いません。DJ POWER の欄の色は accent で変えられます。
 -->
 <link rel="stylesheet" href="/colors.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -133,6 +137,92 @@
   #power .frac { font-size: .72em; color: var(--sub); }
   body.no-power .bottom { visibility: hidden; }
 
+  /* ── theme=aero（Aero ガラスの配信レイアウト用） ─────────────────
+     窓の枠とガラスは背景画像側にあるので、地は透明のまま、文字と部品だけを描く。ソースの大きさは窓と同じ 308 × 296。
+     ランクの色（黄色など）は明るいガラスの上では読めないので、クラス名は黒いガラスの板に載せる */
+  :root.theme-aero, :root.theme-aero body { width: 308px; height: 296px; }
+  :root.theme-aero {
+    --aero: "Segoe UI", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+    --text: #0A2238; --aero-hot: #F08A1E; --aero-up: #5DAA1C;
+  }
+  :root.theme-aero body { font-family: var(--aero); }
+  :root.theme-aero :is(#above, #edge) { display: none; }
+  :root.theme-aero #panel { left: 0; top: 0; width: 308px; height: 296px; padding: 40px 17px 17px 17px; background: none; display: block; }
+  /* 見出しは窓のタイトルバーの文字。左のアイコンは背景画像にある */
+  :root.theme-aero #tag {
+    left: 37px; top: 0; height: 30px; padding: 0; display: flex; align-items: center;
+    background: none; border: 0; box-shadow: none; transform: none;
+    font: 600 20px/1 var(--aero); letter-spacing: 0; color: var(--text); text-shadow: 0 0 5px #fff, 0 0 8px #fff, 0 0 12px #fff, 0 0 16px #fff;
+  }
+  /* 更新したときは、タスクバーの通知のようにオレンジで光らせる */
+  :root.theme-aero #tag.up {
+    --c: var(--aero-hot); top: 3px; height: 23px; padding: 0 13px; border-radius: 5px; color: #fff;
+    text-shadow: 0 1px 2px #6B3300, 0 0 2px #6B3300; animation: aero-flash 1.2s ease-in-out infinite;
+    background-color: var(--c);
+    background-image:
+      radial-gradient(ellipse at 50% 118%, color-mix(in srgb, var(--c), #fff 72%) 0, transparent 62%),
+      linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 62%) 0, color-mix(in srgb, var(--c), #fff 20%) 47%,
+                              color-mix(in srgb, var(--c), #000 16%) 50%, var(--c) 100%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c), #000 48%), inset 0 0 0 2px rgba(255, 255, 255, .55), 0 1px 3px rgba(4, 30, 54, .45);
+  }
+  @keyframes aero-flash {
+    0%, 100% { filter: brightness(1) drop-shadow(0 0 2px rgba(255, 170, 60, .7)); }
+    50% { filter: brightness(1.14) drop-shadow(0 0 7px rgba(255, 170, 60, 1)); }
+  }
+
+  /* 上から、黒いガラスの板（エンブレム・ボタン数・クラス名）と DJ POWER */
+  :root.theme-aero #body {
+    position: relative; height: 239px; display: grid; grid-template-columns: 88px minmax(0, 1fr); grid-template-rows: 85px 77px 67px;
+    column-gap: 14px; row-gap: 0; align-items: center; justify-content: normal; align-content: space-between;
+  }
+  :root.theme-aero #body::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 162px; border-radius: 8px; background:
+      radial-gradient(ellipse at 50% 122%, rgba(74, 200, 244, .60) 0, rgba(74, 200, 244, 0) 62%),
+      linear-gradient(180deg, rgba(96, 140, 168, .92) 0, rgba(30, 66, 94, .94) 47%, rgba(4, 24, 42, .95) 50%, rgba(8, 42, 66, .94) 100%);
+    box-shadow: inset 0 0 0 1px rgba(2, 16, 30, .92), inset 0 0 0 2px rgba(255, 255, 255, .32), 0 1px 0 rgba(255, 255, 255, .65); }
+  :root.theme-aero #mid { display: contents; }
+  :root.theme-aero #emblem-box { position: relative; grid-column: 1; grid-row: 1; margin: 6px 0 0 12px; }
+  :root.theme-aero .top { position: relative; grid-column: 2; grid-row: 1; flex-direction: column; align-items: flex-start; gap: 7px; margin: 8px 0 0 12px; }
+  :root.theme-aero #class { position: relative; grid-column: 1 / 3; grid-row: 2; margin: 0 12px; }
+  :root.theme-aero .bottom { grid-column: 1 / 3; grid-row: 3; padding: 0; }
+  :root.theme-aero body.no-emblem .top { grid-column: 1 / 3; flex-direction: row; align-items: center; gap: 12px; }
+
+  /* つやのあるボタン。色は --c（colors.css か accent）から作る */
+  :root.theme-aero :is(#mode, #power, #gain) {
+    border: 0; color: #fff;
+    background-color: var(--c);
+    background-image:
+      radial-gradient(ellipse at 50% 118%, color-mix(in srgb, var(--c), #fff 72%) 0, transparent 62%),
+      linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 62%) 0, color-mix(in srgb, var(--c), #fff 20%) 47%,
+                              color-mix(in srgb, var(--c), #000 16%) 50%, var(--c) 100%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c), #000 48%), inset 0 0 0 2px rgba(255, 255, 255, .55), 0 1px 3px rgba(4, 30, 54, .45);
+  }
+  :root.theme-aero #mode:not([data-mode]) { --c: var(--accent); }
+  :root.theme-aero #mode:empty { display: none; }
+  :root.theme-aero #mode { height: 38px; padding: 0 16px; border-radius: 6px; font: 700 22px/1 var(--aero); }
+  :root.theme-aero [data-ink="light"] { text-shadow: 0 1px 2px color-mix(in srgb, var(--c), #000 62%), 0 0 2px color-mix(in srgb, var(--c), #000 62%); }
+  :root.theme-aero [data-ink="dark"] { text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
+  :root.theme-aero #src { font-size: 15px; letter-spacing: .05em; color: #D9F2FF; }
+
+  :root.theme-aero #class {
+    font-family: var(--aero); font-weight: 700; letter-spacing: 0; color: var(--tier, #fff);
+    filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 5px color-mix(in srgb, var(--tier, #5FD2FF), transparent 45%));
+  }
+  :root.theme-aero #class[data-tier="lord"] { color: transparent; }
+  :root.theme-aero #class.none { color: #D9F2FF; }
+
+  :root.theme-aero #power { --c: var(--accent); height: 67px; justify-content: center; border-radius: 8px; text-shadow: 0 1px 2px #06476E; }
+  :root.theme-aero #power .h { padding: 0 14px; background: none; color: #fff; font-size: 15px; line-height: 1.2; letter-spacing: .04em; }
+  :root.theme-aero #power .v { padding: 0 14px; font-size: 33px; line-height: 1.1; }
+  :root.theme-aero #power .frac { color: inherit; }
+  /* +DJ POWER は、黒いガラスの板の右上に緑のボタンで出す */
+  :root.theme-aero #gain {
+    --c: var(--aero-up); top: 48px; right: 25px; padding: 4px 10px; border-radius: 5px; transform: none;
+    font: 700 15px/1.2 var(--aero); letter-spacing: 0; text-shadow: 0 1px 2px #1F4A00, 0 0 2px #1F4A00;
+  }
+  :root.theme-aero #gain.show { animation: aero-pop .4s ease-out; }
+  @keyframes aero-pop { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+  :root.theme-aero #status { color: var(--text); text-shadow: 0 0 4px #fff, 0 0 4px #fff; }
+
   #status { position: absolute; right: 6px; bottom: 2px; font-size: 12px; color: var(--sub); display: none; }
 </style>
 </head>
@@ -163,7 +253,10 @@
   const LIME = "#C5F04A", PINK = "#FF8AD8", CYAN = "#6EE7F2";
   const PALETTES = { pop: LIME, lime: LIME, pink: PINK, cyan: CYAN };
   const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
-  const accent = hex(q.get("accent")) || PALETTES[q.get("palette")] || LIME;
+  // theme=aero: Aero ガラスの配信レイアウト用の見た目（CSS の :root.theme-aero）。palette は使わない
+  const AERO = q.get("theme") === "aero";
+  document.documentElement.classList.toggle("theme-aero", AERO);
+  const accent = hex(q.get("accent")) || (AERO ? "#1C93D6" : PALETTES[q.get("palette")] || LIME);
   const root = document.documentElement.style;
   root.setProperty("--accent", accent);
   root.setProperty("--hot", accent.toUpperCase() === PINK ? LIME : PINK);
@@ -179,7 +272,8 @@
   if (!opt.power) document.body.classList.add("no-power");
 
   const $ = id => document.getElementById(id);
-  const CLASS_MAX = 34, CLASS_MIN = 18;  // DJ CLASS の文字の大きさ（長い名前はここまで縮める）
+  const CLASS_MAX = AERO ? 30 : 34, CLASS_MIN = 18;  // DJ CLASS の文字の大きさ（長い名前はここまで縮める）
+  const CLASS_H = AERO ? 62 : Infinity;  // 2 行のときの高さの上限（aero は黒い板の下端に付かないようにする）
   const UP_MS = 15000;  // 上がったときの演出を出す時間
   // DJ POWER は V-Archive の djPowerConversion（換算値。最大 10,000）。ブリッジのログと同じく小数第 4 位まで
   const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : "—");
@@ -214,13 +308,16 @@
     if (!m || m.length < 3) return;
     const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     const l = 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
-    el.style.color = (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111" : "#fff";
+    // aero は文字に影がつくので、中くらいの明るさの地（8B など）では白にする
+    const dark = AERO ? l > 0.3 : (l + 0.05) / 0.05 >= 1.05 / (l + 0.05);
+    el.style.color = dark ? "#111" : "#fff";
+    el.dataset.ink = dark ? "dark" : "light";
   }
 
   // data-mode に値をつけ、colors.css の色で塗る。colors=0 か値が無いときはアクセント色
   function paint(el, key, value) {
     if (opt.colors && value) { el.dataset[key] = value; ink(el); }
-    else { delete el.dataset[key]; el.style.color = ""; }
+    else { delete el.dataset[key]; delete el.dataset.ink; el.style.color = ""; }
   }
 
   function setStatus(msg) {
@@ -234,7 +331,7 @@
     const el = $("class");
     if (el.classList.contains("none")) { el.style.fontSize = ""; return; }
     let size = CLASS_MAX;
-    const over = () => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().height > size * 1.15 * 2 + 1;
+    const over = () => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().height > Math.min(size * 1.15 * 2 + 1, CLASS_H);
     el.style.fontSize = size + "px";
     while (over() && size > CLASS_MIN) {
       size -= 1;

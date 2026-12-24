@@ -25,9 +25,13 @@
     jacket=0                     ジャケット画像を表示しない
     colors=0                     収録DLC・ボタン数・難易度を色分けしない（アクセント色 1 色と枠線の表示）
     debug=1                      未接続・未検出のときに状態を表示
+    theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
 
   収録DLC・ボタン数・難易度の色は colors.css で変更できます（overlay.html・panel.html と共通）。
   MAX COMBO と PERFECT PLAY（100.00%）のときは、BEST / RATE 欄の左にゲームと同じ見た目のマークが出ます（画像は colors.css の --mark）。
+
+  theme=aero のとき: ソースは 幅 738 ・高さ 296 ／ 位置 X13・Y9。窓の枠とガラスは背景画像側にあり、地は透明です（縦・見出しレイヤーは使わない）。
+  palette は使いません。BEST / RATE 欄はバーつきで、横いっぱいに出ます。
 -->
 <link rel="stylesheet" href="/colors.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -153,6 +157,104 @@
   body.idle .chart > *, body.idle #lower > * { visibility: hidden; }
   #title.idle { font-weight: 700; color: var(--sub); }
 
+  #best .bar { display: none; }  /* 自己ベストのバー（theme=aero だけで使う） */
+
+  /* ── theme=aero（Aero ガラスの配信レイアウト用） ─────────────────
+     窓の枠とガラスは背景画像側にあるので、地は透明のまま、文字と部品だけを描く。
+     ソースの大きさは窓と同じ 738 × 296。見出しの上の余白と線（#above・#edge）は使わない */
+  :root.theme-aero, :root.theme-aero body { width: 738px; height: 296px; }
+  :root.theme-aero {
+    --aero: "Segoe UI", "Meiryo", "Noto Sans JP", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK JP", sans-serif;
+    --text: #0A2238; --sub: #1B3D54; --aero-hot: #F08A1E;
+  }
+  :root.theme-aero body { font-family: var(--aero); }
+  :root.theme-aero :is(#above, #edge) { display: none; }
+  :root.theme-aero #panel { left: 0; top: 0; width: 738px; height: 296px; padding: 42px 23px 16px 23px; background: none; }
+  /* 見出しは窓のタイトルバーの文字。左のアイコンは背景画像にある */
+  :root.theme-aero #tag {
+    left: 37px; top: 0; height: 30px; padding: 0; display: flex; align-items: center;
+    background: none; border: 0; box-shadow: none; transform: none;
+    font: 600 20px/1 var(--aero); letter-spacing: 0; color: var(--text); text-shadow: 0 0 5px #fff, 0 0 8px #fff, 0 0 12px #fff, 0 0 16px #fff;
+  }
+  /* 更新したときは、タスクバーの通知のようにオレンジで光らせる */
+  :root.theme-aero #tag.pb {
+    --c: var(--aero-hot); top: 3px; height: 23px; padding: 0 13px; border-radius: 5px; color: #fff;
+    text-shadow: 0 1px 2px #6B3300, 0 0 2px #6B3300; animation: aero-flash 1.2s ease-in-out infinite;
+    background-color: var(--c);
+    background-image:
+      radial-gradient(ellipse at 50% 118%, color-mix(in srgb, var(--c), #fff 72%) 0, transparent 62%),
+      linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 62%) 0, color-mix(in srgb, var(--c), #fff 20%) 47%,
+                              color-mix(in srgb, var(--c), #000 16%) 50%, var(--c) 100%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c), #000 48%), inset 0 0 0 2px rgba(255, 255, 255, .55), 0 1px 3px rgba(4, 30, 54, .45);
+  }
+  @keyframes aero-flash {
+    0%, 100% { filter: brightness(1) drop-shadow(0 0 2px rgba(255, 170, 60, .7)); }
+    50% { filter: brightness(1.14) drop-shadow(0 0 7px rgba(255, 170, 60, 1)); }
+  }
+
+  :root.theme-aero #jacket-box {
+    width: 172px; height: 172px; flex-basis: 172px; margin-top: 4px; border: 0; border-radius: 8px; background: rgba(8, 44, 74, .35);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 0 0 4px rgba(8, 44, 74, .70), 0 3px 8px 2px rgba(4, 30, 54, .40);
+  }
+  :root.theme-aero #jacket-box::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(130% 62% at 50% -10%, rgba(255, 255, 255, .30) 0 99%, transparent 100%);
+  }
+  :root.theme-aero #info { height: 180px; }
+  :root.theme-aero .top { gap: 3px; }
+  :root.theme-aero #pack { --dlc-h: 28px; }
+  :root.theme-aero #pack:not([data-dlc]) { border-color: #4F7F9C; font-family: var(--aero); }
+  :root.theme-aero #title { font-family: var(--aero); font-weight: 700; line-height: 1.28; }
+  :root.theme-aero #artist { min-height: 30px; font-family: var(--aero); font-size: 22px; font-weight: 600; line-height: 1.35; }
+
+  /* つやのあるボタン。色は --c（colors.css か accent）から作る */
+  :root.theme-aero :is(#mode, #diff[data-diff]) {
+    border: 0; border-radius: 6px;
+    background-color: var(--c);
+    background-image:
+      radial-gradient(ellipse at 50% 118%, color-mix(in srgb, var(--c), #fff 72%) 0, transparent 62%),
+      linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 62%) 0, color-mix(in srgb, var(--c), #fff 20%) 47%,
+                              color-mix(in srgb, var(--c), #000 16%) 50%, var(--c) 100%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c), #000 48%), inset 0 0 0 2px rgba(255, 255, 255, .55), 0 1px 3px rgba(4, 30, 54, .45);
+  }
+  :root.theme-aero #mode:not([data-mode]) { --c: var(--accent); color: #fff; }
+  :root.theme-aero #diff:not([data-diff]) {
+    border: 0; border-radius: 6px; background: linear-gradient(180deg, #fff 0, #EAF4FA 47%, #CFE2EE 50%, #EEF8FD 100%);
+    box-shadow: inset 0 0 0 1px #4F7F9C, inset 0 0 0 2px #fff, 0 1px 3px rgba(4, 30, 54, .38);
+  }
+  :root.theme-aero #mode { height: 40px; padding: 0 17px; font: 700 24px/1 var(--aero); }
+  :root.theme-aero #diff { height: 40px; padding: 0 16px; font: 700 21px/1 var(--aero); letter-spacing: .02em; }
+  :root.theme-aero [data-ink="light"] { text-shadow: 0 1px 2px color-mix(in srgb, var(--c), #000 62%), 0 0 2px color-mix(in srgb, var(--c), #000 62%); }
+  :root.theme-aero [data-ink="dark"] { text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
+  :root.theme-aero #lv { font: 700 33px/1 var(--aero); letter-spacing: 0; }
+  :root.theme-aero #floor { font-size: 23px; font-weight: 600; }
+  :root.theme-aero .chart { min-height: 40px; gap: 12px; }
+  :root.theme-aero .chart.tight { gap: 9px; }
+  :root.theme-aero .chart.tight :is(#mode, #diff) { padding: 0 11px; }
+  :root.theme-aero .chart.tight #lv { font-size: 29px; }
+  :root.theme-aero .chart.tight #floor { font-size: 20px; }
+
+  /* 下の段: 見出し・バー・数値を横いっぱいに */
+  :root.theme-aero #lower { position: relative; height: 42px; padding: 0; }
+  :root.theme-aero #best { flex: 1 1 auto; height: 42px; align-items: center; gap: 14px; border: 0; background: none; box-shadow: none; }
+  :root.theme-aero #best .h { padding: 0; background: none; color: var(--text); font-size: 21px; letter-spacing: .04em; }
+  :root.theme-aero #best .bar { height: 28px; }
+  :root.theme-aero #best .v { min-width: 120px; justify-content: flex-end; padding: 0; }
+  /* マークはバーの上、曲情報の右下に置く。曲情報はそのぶん空ける */
+  :root.theme-aero #mark { position: absolute; right: 0; bottom: 48px; margin: 0; }
+  :root.theme-aero #panel:has(#mark[data-best]) :is(#artist, .chart) { box-sizing: border-box; padding-right: 74px; }
+  :root.theme-aero #best .bar {
+    position: relative; display: block; flex: 1 1 auto; border-radius: 4px; overflow: hidden;
+    background: linear-gradient(180deg, #F4F8FA 0, #D5E0E6 47%, #BFCDD5 50%, #DEE9EE 100%);
+    box-shadow: inset 0 0 0 1px #5C7E92, inset 0 2px 3px rgba(4, 30, 54, .30), 0 1px 0 rgba(255, 255, 255, .80);
+  }
+  :root.theme-aero #best-bar {
+    position: absolute; left: 1px; top: 1px; bottom: 1px; max-width: calc(100% - 2px); border-radius: 3px; transition: width .5s ease;
+    background: radial-gradient(ellipse at 62% 50%, rgba(255, 255, 255, .55) 0, rgba(255, 255, 255, 0) 42%),
+                linear-gradient(180deg, #CAECC8 0, #74CE72 47%, #2CAA28 50%, #5DC65A 100%);
+  }
+  :root.theme-aero #status { right: 14px; bottom: 9px; }
+
   #status { position: absolute; right: 8px; bottom: 4px; font-size: 14px; color: var(--sub); display: none; }
 </style>
 </head>
@@ -177,7 +279,7 @@
     </div>
     <div id="lower">
       <span id="mark"></span>
-      <span id="best"><span class="h"><span id="best-label">BEST</span></span><span class="v" id="best-value"></span></span>
+      <span id="best"><span class="h"><span id="best-label">BEST</span></span><span class="bar"><i id="best-bar"></i></span><span class="v" id="best-value"></span></span>
     </div>
     <div id="status"></div>
   </div>
@@ -191,7 +293,10 @@
   const LIME = "#C5F04A", PINK = "#FF8AD8", CYAN = "#6EE7F2";
   const PALETTES = { pop: CYAN, lime: LIME, pink: PINK, cyan: CYAN };
   const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
-  const accent = hex(q.get("accent")) || PALETTES[q.get("palette")] || CYAN;
+  // theme=aero: Aero ガラスの配信レイアウト用の見た目（CSS の :root.theme-aero）。palette は使わない
+  const AERO = q.get("theme") === "aero";
+  document.documentElement.classList.toggle("theme-aero", AERO);
+  const accent = hex(q.get("accent")) || (AERO ? "#1C93D6" : PALETTES[q.get("palette")] || CYAN);
   const root = document.documentElement.style;
   root.setProperty("--accent", accent);
   root.setProperty("--hot", accent.toUpperCase() === PINK ? LIME : PINK);
@@ -259,14 +364,17 @@
     if (!m || m.length < 3) return;
     const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     const l = 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
-    el.style.color = (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111" : "#fff";
+    // aero は文字に影がつくので、中くらいの明るさの地（8B など）では白にする
+    const dark = AERO ? l > 0.3 : (l + 0.05) / 0.05 >= 1.05 / (l + 0.05);
+    el.style.color = dark ? "#111" : "#fff";
+    el.dataset.ink = dark ? "dark" : "light";
   }
 
   // data-mode などに値をつけ、colors.css の色で塗る。colors=0 か値が無いときは元の見た目。
   // 収録DLC は文字色も colors.css が決めるので、ink は通さない
   function paint(el, key, value) {
     if (opt.colors && value) { el.dataset[key] = value; if (key !== "dlc") ink(el); }
-    else { delete el.dataset[key]; el.style.color = ""; }
+    else { delete el.dataset[key]; delete el.dataset.ink; el.style.color = ""; }
   }
 
   function setStatus(msg) {
@@ -343,6 +451,8 @@
     // 100.00% は PERFECT PLAY（pp）、MAX COMBO は mc。マークの画像は colors.css
     const kind = !shown || typeof shown.rate !== "number" ? "" : (shown.rate >= 99.995 ? "pp" : (shown.mc ? "mc" : ""));
     if (kind) $("mark").dataset.best = kind; else delete $("mark").dataset.best;
+
+    $("best-bar").style.width = (shown && typeof shown.rate === "number" ? Math.max(0, Math.min(100, shown.rate)) : 0) + "%";
 
     setJacket(s.song_id);
     const key = [s.song_id, s.mode, s.diff].join("|");

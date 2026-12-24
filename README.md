@@ -33,6 +33,7 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | ジャケットだけ | ブラウザ | URL `http://127.0.0.1:30250/?view=jacket`、幅・高さを同じ値に |
 | 配信レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass`、幅 440・高さ 216、位置 X1456・Y840（[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
 | 縦画面レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass-vertical`、幅 300・高さ 320、位置 X760・Y0（縦キャンバス 1080×1920。[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
+| 上の 4 つのパネルの Aero ガラス版 | ブラウザ | URL に `?theme=aero` をつける。大きさと位置も変わる（→「[Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)」） |
 | 文字だけ | テキスト (GDI+) | 「ファイルからの読み取り」で `obs_text\now_playing.txt` など |
 | ジャケット画像 | 画像 | `obs_text\jacket.jpg`（曲が変わると自動で再読み込み） |
 
@@ -100,6 +101,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `result=0` | リザルト画面で結果を表示しない |
 | `jacket=0` | ジャケットを表示しない |
 | `colors=0` | 色分けをしない（アクセント色 1 色と枠線の表示。MAX COMBO / PERFECT PLAY のマークは変わらない） |
+| `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
 | `debug=1` | 未接続・未検出のときに状態を表示 |
 
 ## 縦画面レイアウト用パネル（`panel_vertical.html`）
@@ -197,7 +199,26 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `power=0` | DJ POWER の欄を出さない |
 | `emblem=0` | エンブレムを出さない |
 | `colors=0` | ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字） |
+| `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
 | `debug=1` | 未設定・未取得のときに状態を表示 |
+
+## Aero ガラス版の配信レイアウト（`theme=aero`）
+
+楽曲情報と DJ CLASS のパネル（横・縦の 4 つ）は、URL に `?theme=aero` をつけると、Windows 7 の Aero 風の配信レイアウトに合わせた見た目になります。つけなければ今までと同じ見た目です。
+
+| ソース | URL | 幅 × 高さ | 位置 |
+| --- | --- | --- | --- |
+| 楽曲情報 | `http://127.0.0.1:30250/panel?theme=aero` | 706 × 216 | X17・Y852 |
+| DJ CLASS | `http://127.0.0.1:30250/djclass?theme=aero` | 454 × 216 | X1449・Y852 |
+| 楽曲情報（縦画面） | `http://127.0.0.1:30250/panel-vertical?theme=aero` | 738 × 296 | X13・Y9 |
+| DJ CLASS（縦画面） | `http://127.0.0.1:30250/djclass-vertical?theme=aero` | 308 × 296 | X759・Y9 |
+
+- ソースの大きさは、背景画像の窓と同じです。窓の枠・ガラス・アイコンは背景画像側にあり、ソースは透明な地に文字と部品だけを描きます。背景画像より上に置いてください。見出しも描くので、見出しレイヤーは要りません
+- 窓の見出しが CHOOSING / NOW PLAYING / RESULT / NEW RECORD!、DJ CLASS / CLASS UP! に切り替わります。NEW RECORD! と CLASS UP! は、オレンジ色で光ります
+- 自己ベスト（リザルト画面では RATE）は、数値の左にバーも出します。MAX COMBO / PERFECT PLAY のマークはバーの右上に出ます
+- DJ CLASS のランクの色は明るいガラスの上では読みにくいので、クラス名とエンブレムは黒いガラスの板に載せます
+- `palette` は使いません。収録パック・ボタン数・難易度・ランクの色は、ほかの見た目と同じ [colors.css](#色分けcolorscss) の色です。`accent=1C93D6` で DJ POWER の欄の色を変えられます。ほかのパラメータは同じように使えます
+- フォントは Windows の Segoe UI とメイリオです
 
 ## オーバーレイの URL パラメータ
 

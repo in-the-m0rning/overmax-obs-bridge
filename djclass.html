@@ -270,7 +270,7 @@
   if (!opt.power) document.body.classList.add("no-power");
 
   const $ = id => document.getElementById(id);
-  // win9x は文字だけを粗いドットで描く（themes.css の .t）。地のある部品の文字は span で包んで、地にはかからないようにする
+  // win9x は文字だけをドットで描く（themes.css の .t）。地のある部品の文字は span で包んで、地にはかからないようにする
   const setLabel = (el, text) => {
     el.textContent = text;
     if (theme !== "win9x" || !text) return;
@@ -279,12 +279,57 @@
     t.textContent = text;
     el.replaceChildren(t);
   };
+  // win9x の大きい文字（24px 以上）。MS UI ゴシックは 22px までの文字にドットの字形を内蔵しているので、半分の大きさで描いてから
+  // 縦横 2 倍に拡大する（なめらかな輪郭をあとから 2px のドットに切ると、線の太さがばらつくため）。
+  // 太字は昔の Windows と同じく、1 ドットずらした重ね書き。
+  // 字形を内蔵していない文字（ハングルなど）のなめらかさは、themes.css の --dot でなくす。文字の色・大きさ・テキストが変わったら呼び直す。win9x 以外では文字を入れるだけ
+  const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  function setDots(el, text) {
+    if (theme !== "win9x") { if (el.textContent !== text) el.textContent = text; return; }
+    el.textContent = text;
+    el.style.wordSpacing = "";
+    const cs = getComputedStyle(el), size = parseFloat(cs.fontSize), n = Math.round(size / 2);  // n: 元の字形の大きさ
+    if (!text || size < 24) return;
+    const PAD = 3, up = Math.round(n * 0.859), H = n + PAD * 2;  // 0.859: MS UI ゴシックの、文字の上端からベースラインまでの割合
+    const use = px => { pen.font = `400 ${px}px ${cs.fontFamily}`; pen.letterSpacing = "1px"; };
+    use(size); const space = pen.measureText(" ").width;
+    use(n); el.style.wordSpacing = (pen.measureText(" ").width * 2 - space) + "px";
+    let ink = cs.color;
+    if (el.dataset.tier === "lord") {  // 縦のグラデーション（colors.css の --tier-gradient と同じ配色）
+      ink = pen.createLinearGradient(0, PAD, 0, PAD + n);
+      ink.addColorStop(0.45, cs.getPropertyValue("--tier-lord-top").trim());
+      ink.addColorStop(0.7, cs.getPropertyValue("--tier-lord-bottom").trim());
+    }
+    const out = [];
+    for (const word of text.split(" ")) {  // 単語ごとに分けて、折り返せるようにする
+      if (out.length) out.push(" ");
+      if (!word) continue;
+      use(n);
+      const W = Math.ceil(pen.measureText(word).width) + 2;
+      pen.canvas.width = W; pen.canvas.height = H;  // 消去もかねる（設定は元に戻る）
+      use(n);
+      pen.fillStyle = ink;
+      pen.fillText(word, 2, PAD + up);
+      pen.fillText(word.replace(/%$/, ""), 3, PAD + up);  // % は太字にするとつぶれる
+      const c = document.createElement("canvas");
+      c.width = W * 2; c.height = H * 2;
+      c.style.cssText = `margin: ${-PAD * 2}px 0 ${-PAD * 2}px -4px; vertical-align: ${(up - n) * 2}px;`;
+      const x = c.getContext("2d");
+      x.imageSmoothingEnabled = false;
+      x.drawImage(pen.canvas, 0, 0, W * 2, H * 2);
+      out.push(c);
+    }
+    el.replaceChildren(...out);
+    el.setAttribute("aria-label", text);
+  }
+  // DJ CLASS の文字の大きさ（長い名前は順に縮める）。win9x は、字形がそろっている大きさだけを使う（themes.css を参照）
+  const CLASS_SIZES = theme === "win9x" ? [34, 32, 26, 24, 22, 21, 19] : Array.from({ length: 17 }, (_, i) => 34 - i);
   const UP_MS = 15000;  // 上がったときの演出を出す時間
   // DJ POWER は V-Archive の djPowerConversion（換算値。最大 10,000）。ブリッジのログと同じく小数第 4 位まで
   const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : "—");
   const fmtGain = v => v.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
-  let lastVersion = -1, lastMode = "", upTimer = null, upKey = "", emblemTier;
+  let classText = "", lastVersion = -1, lastMode = "", upTimer = null, upKey = "", emblemTier;
 
   // エンブレム: djclass_emblems/{ランク}.png を読み込めたら出す。無ければエンブレムの列ごと消して、クラス名を横いっぱいに
   function setEmblem(tier) {
@@ -333,18 +378,18 @@
 
   function fitClass() {
     const el = $("class");
-    if (el.classList.contains("none")) { el.style.fontSize = ""; el.classList.remove("small"); return; }
-    let size = 34;
-    el.style.fontSize = size + "px";
-    // 1px 未満のはみ出しでも省略記号（…）が出る。scrollWidth は整数に丸められるので、文字の実際の幅でも比べる
+    if (el.classList.contains("none")) { el.style.fontSize = ""; setDots(el, classText); return; }
+    setDots(el, classText);
+    // 1px 未満のはみ出しでも省略記号（…）が出る。scrollWidth は整数に丸められるので、文字の実際の幅でも比べる（win9x の文字の幅は整数）
     const text = document.createRange();
     text.selectNodeContents(el);
-    const over = () => el.scrollWidth > el.clientWidth || text.getBoundingClientRect().width > el.getBoundingClientRect().width;
-    while (over() && size > 18) {
-      size -= 1;
+    const over = () => el.scrollWidth > el.clientWidth
+      || (theme !== "win9x" && text.getBoundingClientRect().width > el.getBoundingClientRect().width);
+    for (const size of CLASS_SIZES) {
       el.style.fontSize = size + "px";
+      setDots(el, classText);
+      if (!over()) break;
     }
-    el.classList.toggle("small", size < 24);  // win9x: 小さい文字は粗くしない（読めなくなるため）
   }
 
   function swap(mode) {
@@ -390,19 +435,19 @@
     const s = fmt(v);
     const i = s.indexOf(".");
     const num = document.createElement("span");
-    num.textContent = i < 0 ? s : s.slice(0, i);
     el.appendChild(num);
+    setDots(num, i < 0 ? s : s.slice(0, i));
     if (i >= 0) {
       const frac = document.createElement("span");
       frac.className = "frac";
-      frac.textContent = s.slice(i);
       num.appendChild(frac);
+      setDots(frac, s.slice(i));
     }
   }
 
   function setEmpty(text) {
     const clsEl = $("class");
-    clsEl.textContent = text;
+    classText = text;
     clsEl.classList.add("none");
     delete clsEl.dataset.tier;
     setEmblem(null);
@@ -442,10 +487,10 @@
 
     const clsEl = $("class");
     if (d.dj_class) {
-      clsEl.textContent = d.dj_class;
+      classText = d.dj_class;
       clsEl.classList.remove("none");
     } else {
-      clsEl.textContent = "NO DATA";  // V-Archive にこのボタン数の DJ CLASS が無い
+      classText = "NO DATA";  // V-Archive にこのボタン数の DJ CLASS が無い
       clsEl.classList.add("none");
     }
     // ランク（ブリッジが DJ CLASS の名前から決めた tier）ごとの文字色とエンブレム

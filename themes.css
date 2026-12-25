@@ -21,26 +21,48 @@
   /* 出っぱった縁とくぼんだ縁（どちらも 2px） */
   --w-raise: inset -1px -1px 0 #0A0A0A, inset 1px 1px 0 #FFFFFF, inset -2px -2px 0 #808080, inset 2px 2px 0 #DFDFDF;
   --w-sink: inset 1px 1px 0 #808080, inset -1px -1px 0 #FFFFFF, inset 2px 2px 0 #0A0A0A, inset -2px -2px 0 #DFDFDF;
-  /* 文字を、昔の低解像度の画面のようなドットにするフィルター。
-     --dot1: 輪郭のなめらかさをなくして 1px のドットにする（小さい文字用）
-     --dot2: 2 × 2px を 1 ドットとして、粗く描く（22px くらいからの太い文字用。それより小さいと読めない） */
-  --dot1: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><filter id='p' color-interpolation-filters='sRGB'><feComponentTransfer><feFuncA type='linear' slope='255' intercept='-133'/></feComponentTransfer></filter></svg>#p");
-  --dot2: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><filter id='p' color-interpolation-filters='sRGB'><feConvolveMatrix order='2' kernelMatrix='1 1 1 1' divisor='4' targetX='0' targetY='0' result='v'/><feFlood x='0' y='0' width='1' height='1'/><feOffset x='0' y='0' width='2' height='2'/><feTile result='g'/><feComposite in='v' in2='g' operator='in'/><feComponentTransfer result='s'><feFuncA type='linear' slope='255' intercept='-135'/></feComponentTransfer><feOffset dx='1' result='x'/><feMerge result='r'><feMergeNode in='s'/><feMergeNode in='x'/></feMerge><feOffset dy='1' result='y'/><feMerge><feMergeNode in='r'/><feMergeNode in='y'/></feMerge></filter></svg>#p");
+  /* 文字の輪郭のなめらかさをなくして 1px のドットにするフィルター。MS UI ゴシックは 10〜22px の文字にドットの字形を内蔵していて、
+     太字にしなければその字形で出るので、効くのは内蔵していない文字（ハングルなど）だけ */
+  --dot: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><filter id='p' color-interpolation-filters='sRGB'><feComponentTransfer><feFuncA type='linear' slope='255' intercept='-133'/></feComponentTransfer></filter></svg>#p");
 }
-/* 地のある部品（ボタン・見出し・吹き出し）は、文字だけにかかるよう JS（setLabel）が .t で包む。#pack（ゲームのバッジ）にはかけない */
-:root.theme-aero.theme-win9x :is(.t, #artist, #floor, .h, #src, #power-pct, #title.small, #class.small, #class.none, #status) { filter: var(--dot1); }
-:root.theme-aero.theme-win9x :is(#title, #class:not(.none), #lv):not(.small) { filter: var(--dot2); }
-:root.theme-aero.theme-win9x #scores :is(#power, #best) .v, :root.theme-aero.theme-win9x #lower :is(#power, #best) .v, :root.theme-aero.theme-win9x #power-value > span { filter: var(--dot2); }
-:root.theme-aero.theme-win9x #power-value > span { display: inline-block; }
-/* 粗いドットでは 24px より小さい数字が読みにくいので、少し大きくする */
-:root.theme-aero.theme-win9x #scores #power .v { font-size: 24px; }
-:root.theme-aero.theme-win9x .bottom #power .frac { font-size: .78em; }
+/* 文字の大きさは、内蔵の字形のうち、となりの文字とくっつきにくい 12・13・15・16・17・19・21・22px か、その 2 倍（24・26・32・34・38px）にする。
+   24px 以上は、JS（setDots）が半分の大きさの字形を 2 倍に拡大して描く。
+   地のある部品（ボタン・見出し・吹き出し）は、文字だけにかかるよう JS（setLabel）が .t で包む。#pack（ゲームのバッジ）にはかけない */
+:root.theme-aero.theme-win9x :is(.t, #title, #artist, #lv, #floor, .h, .v, #src, #class, #power-pct, #status) { filter: var(--dot); }
+:root.theme-aero.theme-win9x .bottom .v { filter: none; }  /* 白い地があるので、中の文字だけにかける */
+:root.theme-aero.theme-win9x .bottom .v > span { filter: var(--dot); }
+/* 太字は昔の Windows と同じく、1px ずらした重ね書きにする（ブラウザの太字はにじんで、となりの文字とくっつく）。
+   文字の間隔も、小数だと不ぞろいになるので整数にする */
+:root.theme-aero.theme-win9x :is(#tag, #title, #mode, #diff, #lv, .h, .v, .frac, #src, #class, #gain) { font-weight: 400; letter-spacing: 1px; text-shadow: 1px 0 currentColor; }
+:root.theme-aero.theme-win9x :is(#artist, #floor, #power-pct) { font-weight: 400; letter-spacing: 0; }
+:root.theme-aero.theme-win9x #title { line-height: 38px; }
+:root.theme-aero.theme-win9x #mode { font-size: 19px; }
+:root.theme-aero.theme-win9x #diff { font-size: 17px; }
+:root.theme-aero.theme-win9x #lv { font-size: 26px; }
+:root.theme-aero.theme-win9x #floor { font-size: 19px; }
+:root.theme-aero.theme-win9x #power-pct { font-size: 15px; }
+:root.theme-aero.theme-win9x #scores :is(#power, #best) .v, :root.theme-aero.theme-win9x .chart.tight #best .v { font-size: 26px; }
+:root.theme-aero.theme-win9x #src { font-size: 15px; }
+:root.theme-aero.theme-win9x #class.none { font-size: 26px; }
+:root.theme-aero.theme-win9x .bottom #power .v { font-size: 32px; }
+:root.theme-aero.theme-win9x .bottom #power .frac { font-size: 26px; }
+:root.theme-aero.theme-win9x #gain { font-size: 15px; }
+/* 縦画面（#above があるパネル） */
+:root.theme-aero.theme-win9x:has(#above) #title { line-height: 51px; }
+:root.theme-aero.theme-win9x:has(#above) #mode { font-size: 22px; }
+:root.theme-aero.theme-win9x:has(#above) #diff { font-size: 21px; }
+:root.theme-aero.theme-win9x:has(#above) #lv { font-size: 34px; }
+:root.theme-aero.theme-win9x:has(#above) .chart.tight #lv { font-size: 26px; }
+:root.theme-aero.theme-win9x:has(#above) #floor { font-size: 22px; }
+:root.theme-aero.theme-win9x:has(#above) .chart.tight #floor { font-size: 19px; }
+:root.theme-aero.theme-win9x:has(#above) #power-pct { font-size: 19px; }
 /* 見出し。MS UI ゴシックは aero のメイリオと文字の上下の寸法が違うので、背景画像の見出しと下端がそろうよう
    位置（margin-top）と行の高さで合わせる（横 22px・縦 23px） */
-:root.theme-aero.theme-win9x #tag { margin-top: -1px; font-weight: 700; color: #FFFFFF; text-shadow: none; }
+:root.theme-aero.theme-win9x #tag { margin-top: -1px; font-size: 17px; color: #FFFFFF; }
+:root.theme-aero.theme-win9x:has(#above) #tag { font-size: 21px; }
 :root.theme-aero:is(.theme-win9x, .theme-winxp):not(:has(#above)) #tag:not(.pb, .up) { line-height: 32px; }
 :root.theme-aero.theme-win9x #tag:is(.pb, .up) {
-  margin: 0; top: 5px; height: 21px; line-height: 22px; padding: 0 9px; border-radius: 0; color: #000000; text-shadow: none;
+  margin: 0; top: 5px; height: 21px; line-height: 22px; padding: 0 9px; border-radius: 0; color: #000000;
   background: #FFFF00; box-shadow: inset 0 0 0 1px #000000; animation: win9x-flash 1.2s step-end infinite;
 }
 @keyframes win9x-flash { 0%, 100% { background: #FFFF00; } 50% { background: #FFFFFF; } }
@@ -49,15 +71,12 @@
 :root.theme-aero.theme-win9x #jacket-box { border-radius: 0; background: #808080; box-shadow: none; }
 :root.theme-aero.theme-win9x #jacket-box::after { background: none; box-shadow: var(--w-sink); }
 :root.theme-aero.theme-win9x #pack:not([data-dlc]) { border-color: #000000; }
-:root.theme-aero.theme-win9x #floor { font-weight: 400; }
-:root.theme-aero.theme-win9x #artist { font-weight: 400; }
 /* ボタン: 色は --c のまま、縁だけ明るく・暗くして立体に見せる */
 :root.theme-aero.theme-win9x :is(#mode, #diff[data-diff]) {
   border-radius: 0; background-image: none;
   box-shadow: inset -1px -1px 0 #0A0A0A, inset 1px 1px 0 #FFFFFF, inset -2px -2px 0 color-mix(in srgb, var(--c), #000 42%), inset 2px 2px 0 color-mix(in srgb, var(--c), #fff 45%);
 }
 :root.theme-aero.theme-win9x #diff:not([data-diff]) { border-radius: 0; background: #C0C0C0; box-shadow: var(--w-raise); }
-:root.theme-aero.theme-win9x [data-ink] { text-shadow: none; }
 :root.theme-aero.theme-win9x .bar { border-radius: 0; background: #FFFFFF; box-shadow: var(--w-sink); }
 :root.theme-aero.theme-win9x .bar i { left: 2px; top: 2px; bottom: 2px; max-width: calc(100% - 4px); border-radius: 0; background: var(--accent); }
 :root.theme-aero.theme-win9x #best-bar { background: repeating-linear-gradient(90deg, var(--accent) 0 10px, transparent 10px 12px); }
@@ -76,11 +95,11 @@
 :root.theme-aero.theme-win9x #class { color: var(--tier, #00FF00); }
 :root.theme-aero.theme-win9x #class[data-tier="lord"] { color: transparent; }
 :root.theme-aero.theme-win9x #class.none { color: #00FF00; }
-:root.theme-aero.theme-win9x .bottom #power { border-radius: 0; background: none; box-shadow: none; color: var(--text); text-shadow: none; }
+:root.theme-aero.theme-win9x .bottom #power { border-radius: 0; background: none; box-shadow: none; color: var(--text); }
 :root.theme-aero.theme-win9x .bottom #power .h { padding: 0; color: var(--text); }
 :root.theme-aero.theme-win9x .bottom #power .v { flex: 1 1 auto; align-self: stretch; justify-content: flex-end; margin-left: 12px; padding: 0 12px; background: #FFFFFF; box-shadow: var(--w-sink); }
 :root.theme-aero.theme-win9x:has(#above) .bottom #power .v { margin-left: 0; margin-top: 3px; line-height: 46px; }
-:root.theme-aero.theme-win9x #gain { border-radius: 0; background: #FFFFE1; box-shadow: inset 0 0 0 1px #000000; color: #000000; text-shadow: none; }
+:root.theme-aero.theme-win9x #gain { border-radius: 0; background: #FFFFE1; box-shadow: inset 0 0 0 1px #000000; color: #000000; }
 :root.theme-aero.theme-win9x #status { color: #000000; text-shadow: none; }
 
 /* ═══ winxp ═══════════════════════════════════════════════════ */

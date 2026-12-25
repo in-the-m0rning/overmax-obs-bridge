@@ -340,7 +340,7 @@
 
   const DIFF_NAMES = { NM: "NORMAL", HD: "HARD", MX: "MAXIMUM", SC: "SC" };
   const $ = id => document.getElementById(id);
-  // win9x は文字だけを粗いドットで描く（themes.css の .t）。地のある部品の文字は span で包んで、地にはかからないようにする
+  // win9x は文字だけをドットで描く（themes.css の .t）。地のある部品の文字は span で包んで、地にはかからないようにする
   const setLabel = (el, text) => {
     el.textContent = text;
     if (theme !== "win9x" || !text) return;
@@ -349,7 +349,53 @@
     t.textContent = text;
     el.replaceChildren(t);
   };
+  // win9x の大きい文字（24px 以上）。MS UI ゴシックは 22px までの文字にドットの字形を内蔵しているので、半分の大きさで描いてから
+  // 縦横 2 倍に拡大する（なめらかな輪郭をあとから 2px のドットに切ると、線の太さがばらつくため）。
+  // 太字は昔の Windows と同じく、1 ドットずらした重ね書き。
+  // 字形を内蔵していない文字（ハングルなど）のなめらかさは、themes.css の --dot でなくす。文字の色・大きさ・テキストが変わったら呼び直す。win9x 以外では文字を入れるだけ
+  const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  function setDots(el, text) {
+    if (theme !== "win9x") { if (el.textContent !== text) el.textContent = text; return; }
+    el.textContent = text;
+    el.style.wordSpacing = "";
+    const cs = getComputedStyle(el), size = parseFloat(cs.fontSize), n = Math.round(size / 2);  // n: 元の字形の大きさ
+    if (!text || size < 24) return;
+    const PAD = 3, up = Math.round(n * 0.859), H = n + PAD * 2;  // 0.859: MS UI ゴシックの、文字の上端からベースラインまでの割合
+    const use = px => { pen.font = `400 ${px}px ${cs.fontFamily}`; pen.letterSpacing = "1px"; };
+    use(size); const space = pen.measureText(" ").width;
+    use(n); el.style.wordSpacing = (pen.measureText(" ").width * 2 - space) + "px";
+    let ink = cs.color;
+    if (el.dataset.tier === "lord") {  // 縦のグラデーション（colors.css の --tier-gradient と同じ配色）
+      ink = pen.createLinearGradient(0, PAD, 0, PAD + n);
+      ink.addColorStop(0.45, cs.getPropertyValue("--tier-lord-top").trim());
+      ink.addColorStop(0.7, cs.getPropertyValue("--tier-lord-bottom").trim());
+    }
+    const out = [];
+    for (const word of text.split(" ")) {  // 単語ごとに分けて、折り返せるようにする
+      if (out.length) out.push(" ");
+      if (!word) continue;
+      use(n);
+      const W = Math.ceil(pen.measureText(word).width) + 2;
+      pen.canvas.width = W; pen.canvas.height = H;  // 消去もかねる（設定は元に戻る）
+      use(n);
+      pen.fillStyle = ink;
+      pen.fillText(word, 2, PAD + up);
+      pen.fillText(word.replace(/%$/, ""), 3, PAD + up);  // % は太字にするとつぶれる
+      const c = document.createElement("canvas");
+      c.width = W * 2; c.height = H * 2;
+      c.style.cssText = `margin: ${-PAD * 2}px 0 ${-PAD * 2}px -4px; vertical-align: ${(up - n) * 2}px;`;
+      const x = c.getContext("2d");
+      x.imageSmoothingEnabled = false;
+      x.drawImage(pen.canvas, 0, 0, W * 2, H * 2);
+      out.push(c);
+    }
+    el.replaceChildren(...out);
+    el.setAttribute("aria-label", text);
+  }
   const title = $("title"), jacketImg = $("jacket");
+  // 曲名の文字の大きさ（長い曲名は順に縮める）。win9x は、字形がそろっている大きさだけを使う（themes.css を参照）
+  const TITLE_SIZES = theme === "win9x" ? [32, 26, 24, 22, 21, 19, 17] : Array.from({ length: 13 }, (_, i) => 30 - i);
+  let titleText = "", lvText = "";
   const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");
   const fmtPower = v => (typeof v === "number" ? v.toFixed(4) : "—");  // ゲームのリザルト画面と同じ小数第 4 位まで
 
@@ -380,20 +426,19 @@
 
   function fitTitle() {
     // 長いタイトルは 30px → 18px まで縮めてから省略記号
-    let size = 30;
-    title.style.fontSize = size + "px";
-    while (title.scrollWidth > title.clientWidth + 1 && size > 18) {
-      size -= 1;
+    for (const size of TITLE_SIZES) {
       title.style.fontSize = size + "px";
+      setDots(title, titleText);
+      if (title.scrollWidth <= title.clientWidth + 1) break;
     }
-    title.classList.toggle("small", size < 24);  // win9x: 小さい文字は粗くしない（読めなくなるため）
   }
 
   // 下の段がはみ出すときは、全体を詰める
   function fitChart() {
     const row = document.querySelector(".chart");
     row.classList.remove("tight");
-    if (row.scrollWidth > row.clientWidth + 1) row.classList.add("tight");
+    setDots($("lv"), lvText);
+    if (row.scrollWidth > row.clientWidth + 1) { row.classList.add("tight"); setDots($("lv"), lvText); }
   }
 
   // 地の色の明るさから、黒と白のうちコントラストが高い方を文字色にする（overlay.html と同じ処理）
@@ -435,10 +480,9 @@
       $("tag").classList.remove("pb");
       $("pack").textContent = "";
       paint($("pack"), "dlc", null);
-      title.textContent = "選曲中…";
+      titleText = "選曲中…";
       title.classList.add("idle");
-      title.style.fontSize = "30px";
-      title.classList.remove("small");
+      fitTitle();
       $("artist").textContent = "";
       setJacket(null);
       lastKey = "";
@@ -457,7 +501,7 @@
     $("tag").classList.toggle("pb", !!(showResult && r.is_pb));
 
     $("pack").textContent = s.dlc_name || s.dlc || "";
-    title.textContent = s.title || "";
+    titleText = s.title || "";
     title.classList.remove("idle");
     $("artist").textContent = s.composer || "";
     setLabel($("mode"), s.mode || "");
@@ -468,7 +512,7 @@
     paint($("diff"), "diff", s.diff);
 
     // 公式レベル + 括弧つきの V-Archive 非公式難易度（無い譜面では括弧ごと出さない）
-    $("lv").textContent = s.level != null ? "Lv. " + s.level : "";
+    lvText = s.level != null ? "Lv. " + s.level : "";
     $("floor").textContent = s.floor_name ? "(" + s.floor_name + ")" : "";
 
     // 下の段の右端: 自己ベスト（リザルト画面では今回の RATE）。MAX COMBO / PERFECT PLAY なら左にマーク
@@ -476,15 +520,15 @@
     if (showResult) {
       shown = { rate: r.rate, mc: r.is_max_combo };
       $("best-label").textContent = "RATE";
-      $("best-value").textContent = pct(r.rate);
+      setDots($("best-value"), pct(r.rate));
     } else if (resultNoData) {
       // 今回の RATE は分からないので「—」
       $("best-label").textContent = "RATE";
-      $("best-value").textContent = "—";
+      setDots($("best-value"), "—");
     } else {
       shown = { rate: s.best_rate, mc: s.is_max_combo };
       $("best-label").textContent = "BEST";
-      $("best-value").textContent = pct(s.best_rate);
+      setDots($("best-value"), pct(s.best_rate));
     }
     document.body.classList.toggle("no-best", !showResult && !resultNoData && !opt.best);
     // 100.00% は PERFECT PLAY（pp）、MAX COMBO は mc。マークの画像は colors.css
@@ -495,7 +539,7 @@
 
     // この譜面の DJ POWER（V-Archive の記録。リザルト画面でも自己ベストの値）。V-Archive の設定が無ければ欄ごと出さない
     document.body.classList.toggle("no-power", !opt.power || !(st.dj_class && st.dj_class.enabled));
-    $("power-value").textContent = fmtPower(s.dj_power);
+    setDots($("power-value"), fmtPower(s.dj_power));
     // aero のバー: その譜面の最大の DJ POWER に対する割合。最大値（小数第 4 位まで同じ）なら金色にする。
     // 最大値に届いていないのに 100.00% と出ないよう、% は小数第 3 位を切り捨てる
     const hasPower = typeof s.dj_power === "number" && s.dj_power_max > 0;

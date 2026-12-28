@@ -317,7 +317,7 @@ Overmax の曲名は V-Archive のデータそのままなので、韓国語の�
 
 ## 出力ファイル（`obs_text/`）
 
-`now_playing.txt`、`title.txt`、`composer.txt`、`chart.txt`、`level.txt`、`floor.txt`、`best_rate.txt`、`dj_power.txt`（[譜面ごとの DJ POWER](#譜面ごとの-dj-power)。V-Archive の設定をしたときだけ）、`dlc.txt`、`result.txt`、`scene.txt`、`dj_class.txt`（[DJ CLASS](#dj-classdjclasshtml) を設定したときだけ）、`jacket.jpg`
+`now_playing.txt`、`title.txt`、`composer.txt`、`chart.txt`、`level.txt`、`floor.txt`、`best_rate.txt`、`dj_power.txt`（[譜面ごとの DJ POWER](#譜面ごとの-dj-power)。V-Archive の設定をしたときだけ）、`dlc.txt`、`result.txt`、`scene.txt`、`dj_class.txt`（[DJ CLASS](#dj-classdjclasshtml) を設定したときだけ）、`session_plays.txt`・`session_notes.txt`・`session_rate.txt`・`session_judge.txt`（[セッションの累計](#セッションの累計)。OCR が使えるときだけ）、`jacket.jpg`
 
 ## NEW RECORD の判定
 
@@ -406,6 +406,35 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 
 `--no-record` でプレイ記録を保存しません。`--no-ocr` で OCR だけ止められます。保存先は `--records-csv` で変えられます。
 
+## セッションの累計
+
+リザルト画面の JUDGEMENT DETAILS を OCR で読み取るたびに足していき、ブリッジを起動してから叩いたノート数と、判定ごとの割合、累計の RATE を出します。[OCR の準備](#ocr-の準備)が要ります（exe 版は不要）。
+
+| `obs_text/` のファイル | 内容 | 例 |
+| --- | --- | --- |
+| `session_plays.txt` | 累計に入れたプレイの数 | `41` |
+| `session_notes.txt` | 叩いたノート数（BREAK を除く） | `62,020` |
+| `session_rate.txt` | 累計の RATE（全プレイの判定を合わせて計算） | `99.44%` |
+| `session_judge.txt` | 判定ごとの数と割合。MAX 100% から BREAK まで 12 行 | `MAX 100%: 60,713 (97.75%)` |
+
+`/state.json` では `session` に入っています。
+
+| キー | 内容 |
+| --- | --- |
+| `enabled` | 累計できるか（OCR が使えないときは `false` で、数は 0 のまま） |
+| `started_ms` | セッションの開始日時（ブリッジを起動した日時。UNIX 時間のミリ秒） |
+| `plays` `missed` | 累計に入れたプレイの数と、読み取れずに入っていないプレイの数 |
+| `total_notes` `hit_notes` | 判定の合計と、そこから BREAK を除いた数 |
+| `rate` | 累計の RATE（%）。まだ 1 プレイも無いときは `null` |
+| `judge` `judge_percent` | 判定ごとの数と、`total_notes` に対する割合（%）。キーはプレイ記録の列と同じ（`max_100`〜`max_1`、`break`） |
+
+- セッションは、ブリッジを起動してから終了するまでです。ブリッジを起動し直すと 0 に戻ります（それまでの分はプレイ記録の CSV に残っています）
+- RATE はゲームと同じ計算（判定数の加重平均。MAX 90% なら 90 として数え、BREAK は 0）で、曲ごとの RATE の平均ではなく、ノート数の多い曲ほど重くなります。RATE と割合は、ゲームの RATE と同じく小数第 3 位以下を切り捨てます
+- 数えるのは、リザルト画面まで進んだプレイだけです。途中でやめたり、やり直したりした分は入りません
+- リザルト画面を読み取れなかったプレイ（プレイ記録の `ocr_status` が `failed:…` になるもの）は累計に入りません。`missed` で数を確認できます
+- 更新されるのは、リザルト画面に入って数秒後（プレイ記録が保存されるとき）です。ブリッジの画面にも `セッションの累計:` の行が出ます
+- `--no-ocr` と `--no-record` では OCR を使わないので、累計も取れません
+
 ## NEW RECORD のスクリーンショット
 
 自己ベストを更新したプレイ（[NEW RECORD の判定](#new-record-の判定)に当てはまるか、画面に NEW RECORD の表示が出ているとき）では、リザルト画面を `screenshots/`（ブリッジと同じフォルダ）に PNG で保存します。設定は要りません。
@@ -464,7 +493,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `/djclass-vertical` | 今のボタン数の DJ CLASS（縦画面レイアウト用） |
 | `/colors.css` | 色分けの設定（両方の HTML が読み込む） |
 | `/themes.css` | Windows 風の配信レイアウト用の見た目（パネルの HTML が読み込む） |
-| `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト・DJ CLASS） |
+| `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト・DJ CLASS・セッションの累計） |
 | `/jacket/{song_id}.jpg` | 曲ごとのジャケット |
 | `/jacket/current.jpg` | 現在の曲のジャケット |
 | `/emblem/{ランク}.png` | DJ CLASS のエンブレム（`djclass_emblems/` に置いたもの） |
@@ -502,6 +531,8 @@ Overmax v0.4.2 と同じ IPC サーバーコードをソースからビルドし
 リングの周りの数字（MAX 100%・MAX 1~90%・BREAK・BEST COMBO）は判定数の割合で位置が変わるため、見出しの文字を探してその上の数字を読みます。この読み方は、4B・NORMAL・1920×1080 のスクリーンショット 1 枚と、その画像の見出しを別の位置に動かした画像で確認しています（8B の 2 枚はこの読み方に変える前の確認で、変えたあとは未確認）。5B / 6B や他の解像度、NEW RECORD が出ないリザルト画面は未確認です。exe 版（OCR 入り）は、スクリーンショットの `--ocr-test` の結果が Python 版と一致することと、起動時に OCR が有効になることを確認しています。
 
 NEW RECORD のスクリーンショットは、Overmax の代わりにブリッジの状態を直接動かすテストで、NEW RECORD のときだけ保存されること、撮る前にリザルト画面を抜けたときや画面認識が途切れたときの動作、OCR あり・なしの両方を確認しています。撮った画像は、OCR が使う mss で撮った画像と同じになることを確認しました。JUDGEMENT DETAILS が出そろったかの判定は、実際に保存された 1920×1080 のスクリーンショット 93 枚（出ていない・暗転しているもの 10 枚を含む）と、それを 1280×720〜2560×1440 に拡大縮小した画像で、すべて正しく見分けられることを確認しています。撮影のタイミングは、その画像と実際のログに合わせたテストで確認しました（変更後の実際のゲームでの確認はまだです）。
+
+セッションの累計は、実際のプレイ記録 105 プレイ分で、判定数から計算した RATE がすべてゲームの画面の RATE と一致することを確認しています。読み取れなかったプレイ・RATE 80% 未満のプレイ・画面認識の途切れを含む連続したプレイで、累計がプレイ記録の CSV の合計と一致することも、キャプチャをスクリーンショットに差し替えたテストで確認しました。
 
 OCR の CPU 使用量は、合成したリザルト画面（カウントアップ演出を再現した連続画像）でキャプチャを差し替えたテストで確認しています（Linux・4 コア）。1 プレイの CPU 時間は 19 秒（4 回読み取り、全コアを使用）から 2 秒（1 回、1 コア）に、読み取りに失敗し続ける画面では 36 秒から 3 秒に減りました。`--ocr-test` の読み取り結果が変更前と一致することも確かめています。実際のゲーム画面での確認はまだです。
 

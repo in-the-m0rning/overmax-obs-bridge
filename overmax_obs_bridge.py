@@ -498,6 +498,12 @@ class BridgeState:
         self.dj_power_limits: Dict[Tuple[bool, Any], float] = {}
         # 最後に見た譜面のボタン数（曲が検出されていないあいだも、DJ CLASS の表示を続けるため）
         self.last_mode: Optional[str] = None
+        # セッション（ブリッジを起動してから終了するまで）の判定数の累計。PlayRecorder が OCR で読んだ値を足していく
+        self.session_enabled = False  # OCR の準備ができているか（できていなければ判定数が分からない）
+        self.session_started_ms = int(time.time() * 1000)
+        self.session_plays = 0   # 累計に入れたプレイの数
+        self.session_missed = 0  # リザルト画面を読み取れず、累計に入っていないプレイの数
+        self.session_judge: Dict[str, int] = {name: 0 for name in JUDGE_COLUMNS}
         self.version = 0
         self.updated_ms = 0
 
@@ -606,6 +612,42 @@ class BridgeState:
             else:
                 self._release_hold_locked()
                 self._touch()
+
+    def enable_session(self) -> None:
+        """判定数を累計できるようになった（PlayRecorder の OCR の準備ができたら呼ぶ）"""
+        with self._lock:
+            self.session_enabled = True
+            self._touch()
+
+    def add_session_play(self, judge: Optional[Dict[str, int]]) -> None:
+        """1 プレイ分の判定数をセッションの累計に足す。None なら、読み取れなかったプレイとして数だけ数える"""
+        with self._lock:
+            if judge is None:
+                self.session_missed += 1
+            else:
+                self.session_plays += 1
+                for name in JUDGE_COLUMNS:
+                    self.session_judge[name] += judge[name]
+            self._touch()
+
+    def _session_locked(self) -> Dict[str, Any]:
+        judge = dict(self.session_judge)
+        total = sum(judge.values())
+        return {
+            "enabled": self.session_enabled,
+            "started_ms": self.session_started_ms,
+            "plays": self.session_plays,
+            "missed": self.session_missed,
+            "total_notes": total,
+            "hit_notes": total - judge["break"],  # 叩けたノート（BREAK を除く）
+            "rate": floor_percent(sum(JUDGE_WEIGHTS[name] * n for name, n in judge.items()), total * 100),
+            "judge": judge,
+            "judge_percent": {name: floor_percent(n, total) for name, n in judge.items()},
+        }
+
+    def session(self) -> Dict[str, Any]:
+        with self._lock:
+            return self._session_locked()
 
     def _release_hold_locked(self) -> None:
         """保留をやめる。同じ結果はリザルト画面にいる間に何度も届くので、このリザルトではもう保留しない"""
@@ -885,6 +927,7 @@ class BridgeState:
                     "mode": self.last_mode,  # 今の（曲が無いときは最後に見た）譜面のボタン数
                     "modes": {m: dict(v) for m, v in self.dj_class.items()},
                 },
+                "session": self._session_locked(),
                 "version": self.version,
                 "updated_ms": self.updated_ms,
             }
@@ -1189,6 +1232,8 @@ class OvermaxClient:
 
 JUDGE_COLUMNS = ["max_100", "max_90", "max_80", "max_70", "max_60", "max_50",
                  "max_40", "max_30", "max_20", "max_10", "max_1", "break"]
+# 判定ごとの RATE の重み（MAX 90% なら 90、BREAK は 0）。RATE は判定数の加重平均になる
+JUDGE_WEIGHTS = {name: 0 if name == "break" else int(name[len("max_"):]) for name in JUDGE_COLUMNS}
 RECORD_COLUMNS = (
     ["played_at", "song_id", "title", "composer", "dlc_name", "mode", "diff", "level", "floor_name",
      "rate", "score"]
@@ -1261,6 +1306,12 @@ class PlayRecordWriter:
                 pass
             log(f"退避していた {len(pending)} 件のプレイ記録を {self.path.name} に書き戻しました")
         return self.path
+
+
+def floor_percent(part: int, whole: int) -> Optional[float]:
+    """part / whole を % にして、小数第 2 位までで切り捨てる（ゲームの RATE と同じ。四捨五入だと、
+    MAX 100% 以外があっても 100.00% になることがある）。whole が 0 なら None"""
+    return part * 10000 // whole / 100 if whole else None
 
 
 def filename_part(text: str, limit: int = 80) -> str:
@@ -1381,6 +1432,8 @@ class PlayRecorder:
             except Exception as e:  # noqa: BLE001
                 log(f"OCR を初期化できませんでした（{e}）。Overmax から取れる列だけ記録します")
                 self.reader, self.disabled_reason = None, f"init:{type(e).__name__}"
+        if self.reader is not None:
+            self.state.enable_session()
         # DJ POWER を読めるときだけ、NEW RECORD のスコアを DJ POWER が分かるまで待たせる
         seen = self.state.enable_result_hold() if self.reader is not None else self.state.record_snapshot()["seq"]
         while not stop.is_set():
@@ -1490,12 +1543,6 @@ class PlayRecorder:
             if snap["seq"] == seq and snap["in_result"]:
                 last_snap = snap
 
-        snap = last_snap or self.state.record_snapshot()
-        if not snap["song"]:
-            if self.writer is not None:
-                log("リザルト画面を認識しましたが楽曲情報が無いため、プレイ記録は保存しませんでした")
-            self.state.end_result_hold(seq)
-            return
         if confirmed:
             rec, status = confirmed
         elif candidate:  # 1 回だけ検証を通った（2 回続けて同じ値は確認できなかった）
@@ -1503,6 +1550,15 @@ class PlayRecorder:
         else:
             rec = None
             status = last_status or ("disabled" if self.reader is None else "failed:left_result_screen")
+        if self.reader is not None:  # 曲が分からなくても判定数は分かるので、楽曲情報の有無によらず累計に入れる
+            self.state.add_session_play(rec["judge"] if rec else None)
+
+        snap = last_snap or self.state.record_snapshot()
+        if not snap["song"]:
+            if self.writer is not None:
+                log("リザルト画面を認識しましたが楽曲情報が無いため、プレイ記録は保存しませんでした")
+            self.state.end_result_hold(seq)
+            return
         saved_img = None
         if rec is None and last_img is not None:
             saved_img = self._save_failed(last_img)
@@ -1519,6 +1575,8 @@ class PlayRecorder:
             path = self.writer.append(row)
             if path is not None:
                 self._log_saved(row, path, saved_img, ocr_note)
+        if self.reader is not None:
+            log(f"セッションの累計: {session_summary(self.state.session())}")
         # 判定欄が出るまで待つことがあるので、プレイ記録の保存とスコアの表示を済ませてから最後に行う
         if shooter is not None and row["is_new_record"]:
             shot, shot_error = shooter.finish()
@@ -1611,6 +1669,25 @@ def fmt_rate(v: Optional[float]) -> str:
     return f"{v:.2f}%" if isinstance(v, (int, float)) else ""
 
 
+def session_summary(ses: Dict[str, Any]) -> str:
+    """セッションの累計を 1 行で（コンソール用）"""
+    text = f"{ses['plays']} プレイ / {ses['hit_notes']:,} ノート（BREAK {ses['judge']['break']:,}）"
+    if ses["rate"] is not None:
+        text += f" / RATE {fmt_rate(ses['rate'])} / MAX 100% の割合 {fmt_rate(ses['judge_percent']['max_100'])}"
+    if ses["missed"]:
+        text += f" / 読み取れなかったプレイ {ses['missed']}"
+    return text
+
+
+def session_judge_text(ses: Dict[str, Any]) -> str:
+    """セッションの判定ごとの数と割合を 1 行に 1 つずつ（リザルト画面の JUDGEMENT DETAILS と同じ順）"""
+    lines = []
+    for name in JUDGE_COLUMNS:
+        label = "BREAK" if name == "break" else f"MAX {JUDGE_WEIGHTS[name]}%"
+        lines.append(f"{label}: {ses['judge'][name]:,} ({fmt_rate(ses['judge_percent'][name])})")
+    return "\n".join(lines)
+
+
 def text_outputs(snap: Dict[str, Any]) -> Dict[str, str]:
     s = snap.get("song") or {}
     r = snap.get("result") or {}
@@ -1636,6 +1713,7 @@ def text_outputs(snap: Dict[str, Any]) -> Dict[str, str]:
             result += " NEW RECORD"
     dc = snap.get("dj_class") or {}
     dj_class = ((dc.get("modes") or {}).get(dc.get("mode")) or {}).get("dj_class") or ""
+    ses = snap["session"]
     return {
         "now_playing.txt": now,
         "title.txt": s.get("title") or "",
@@ -1649,6 +1727,11 @@ def text_outputs(snap: Dict[str, Any]) -> Dict[str, str]:
         "result.txt": result,
         "scene.txt": snap.get("scene") or "",
         "dj_class.txt": dj_class,  # 今のボタン数の DJ CLASS（varchive.json を設定したときだけ）
+        # セッションの累計（OCR が使えるときだけ。RATE と判定は 1 プレイ終わるまで空）
+        "session_plays.txt": f"{ses['plays']:,}" if ses["enabled"] else "",
+        "session_notes.txt": f"{ses['hit_notes']:,}" if ses["enabled"] else "",
+        "session_rate.txt": fmt_rate(ses["rate"]),
+        "session_judge.txt": session_judge_text(ses) if ses["total_notes"] else "",
     }
 
 

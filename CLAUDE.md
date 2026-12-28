@@ -75,6 +75,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
   - Overmax の `scene` は、リザルト画面が出たままでも `Unknown` に途切れる（約 2 秒ごとの判定に 1 回失敗しただけで途切れる。実ログでは入って 3 秒前後で途切れることが多く、そのまま選曲画面まで戻らないこともあった）。生の `scene` が Result の間だけ撮っていたときは、判定欄が出る前の画面しか残らないことがあった（93 枚中 8 枚）。そのため `Unknown` の間も、ゲームが前面なら撮る（`game_is_foreground`。前面でないと他のウィンドウが写り込む）。ただし帯も判定欄も写っていない画面は、暗転などを残さないよう、生の `scene` が Result のときだけ使う（`display_scene` は途切れてもリザルトのままなので使えない）
   - `finish()` は、判定欄まで出そろった画面が `FULL_SHOTS` 枚撮れるまで待つ（報酬の画面 GOT REWARDS が重なっていると、閉じるまで判定欄が見えない）。リザルト画面を抜けるか `MAX_WAIT` 秒で打ち切り、それまでで一番良い画面を使う。待っている間は `PlayRecorder` が止まるので、CSV の保存とスコアの保留の解除より後に呼ぶ
   - 撮影は `result_ocr.grab_game`（ctypes の GDI。mss と同じ BitBlt）、PNG 化は `result_ocr.encode_png`（zlib）で、OCR のパッケージが無くても `--no-ocr` でも動く。`--no-record` のときは `writer` が None で、OCR も使わずにスクリーンショットだけ撮る
+- **セッションの累計**: `_record_play` が OCR の結果（CSV に書くものと同じ `rec["judge"]`。読めなければ None）を `add_session_play` に渡し、`BridgeState` が起動してからの判定数を足していく。`snapshot()` の `session` と `obs_text/session_*.txt` に出る。累計は CSV の行の合計と常に一致するようにする（1 プレイに 1 回だけ、曲が分からないときに CSV に書かずに戻る分岐より前で呼ぶ。曲が分からないプレイだけは CSV に無い）。RATE は曲ごとの平均ではなく判定数の加重平均（`JUDGE_WEIGHTS`）で、`floor_percent` で切り捨てる（実際の記録 105 件で、ゲームの RATE と一致することを確認）。OCR の準備ができていないと `enabled` は false
 - `result_ocr.py` は標準ライブラリだけで import できるようにしておく（外部パッケージは関数の中で import し、そろっているかは `available()` が `importlib.util.find_spec` で確かめる）。トップレベルで import すると、パッケージが無いときに `result_ocr` ごと import に失敗し、「未インストール」ではなく「result_ocr.py が見つかりません」と表示されてしまう
 
 ### DJ CLASS（`DjClassFetcher` / `VArchiveClient`）

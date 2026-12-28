@@ -131,7 +131,7 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 # Overmax の cache/dlcs.json はポータブル版だと見つからないことがあり、名前も一部が省略形（EMOTIONAL S. など）なので、
 # ここにあるパックはこの名前を優先する。ここに無い新しいパックは dlcs.json の名前、それも無ければコードを表示する
 DLC_FULL_NAMES = {
-    "R": "RESPECT", "RV": "RESPECT V", "CP": "CLEAR PASS",
+    "R": "RESPECT", "RV": "RESPECT/V", "CP": "CLEAR PASS",
     "P1": "PORTABLE 1", "P2": "PORTABLE 2", "P3": "PORTABLE 3",
     "TR": "TRILOGY", "CE": "CLAZZIQUAI EDITION", "BS": "BLACK SQUARE", "ES": "EMOTIONAL SENSE",
     "T1": "TECHNIKA 1", "T2": "TECHNIKA 2", "T3": "TECHNIKA 3", "TQ": "TECHNIKA TUNE & Q",

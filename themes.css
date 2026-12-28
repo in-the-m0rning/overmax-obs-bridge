@@ -49,8 +49,12 @@
 :root.theme-aero.theme-win9x #gain { font-size: 15px; }
 :root.theme-aero.theme-win9x .stats .v { font-size: 26px; }
 :root.theme-aero.theme-win9x :is(.k, .n) { font-weight: 400; letter-spacing: 1px; text-shadow: none; filter: var(--dot); }
-:root.theme-aero.theme-win9x .j .k { font-size: 13px; }
-:root.theme-aero.theme-win9x .j .n { font-size: 16px; }
+:root.theme-aero.theme-win9x .j .k { font-size: 15px; }
+:root.theme-aero.theme-win9x .j .n { font-size: 26px; }
+:root.theme-aero.theme-win9x .rate .h { font-size: 15px; }
+:root.theme-aero.theme-win9x .rate .v { font-size: 26px; }
+:root.theme-aero.theme-win9x .rate { text-shadow: none; }
+:root.theme-aero.theme-win9x #ring svg { shape-rendering: crispEdges; }
 /* 縦画面（#above があるパネル） */
 :root.theme-aero.theme-win9x:has(#above) #title { line-height: 51px; }
 :root.theme-aero.theme-win9x:has(#above) #mode { font-size: 22px; }
@@ -94,7 +98,7 @@
 :root.theme-aero.theme-win9x .bar i.full + #power-pct { color: #000000; background: none; }
 
 /* DJ CLASS: 黒い表示部（CD プレーヤーの時間表示のような液晶）と、白い入力欄の DJ POWER */
-:root.theme-aero.theme-win9x #body::before, :root.theme-aero.theme-win9x #judge { border-radius: 0; background: #000000; box-shadow: var(--w-sink); }
+:root.theme-aero.theme-win9x #body::before, :root.theme-aero.theme-win9x .board { border-radius: 0; background: #000000; box-shadow: var(--w-sink); }
 :root.theme-aero.theme-win9x #src { color: #00FF00; }
 :root.theme-aero.theme-win9x #class { color: var(--tier, #00FF00); }
 :root.theme-aero.theme-win9x #class[data-tier="lord"] { color: transparent; }
@@ -148,7 +152,7 @@
 :root.theme-aero.theme-winxp #power-pct { color: #000000; }
 
 /* DJ CLASS: スタートメニューのような青い板と、白い入力欄の DJ POWER */
-:root.theme-aero.theme-winxp #body::before, :root.theme-aero.theme-winxp #judge {
+:root.theme-aero.theme-winxp #body::before, :root.theme-aero.theme-winxp .board {
   border-radius: 5px;
   background: linear-gradient(180deg, #2C62C8 0, #0D3C9C 10%, #06297A 50%, #052268 88%, #0A3390 100%);
   box-shadow: inset 0 0 0 1px #001E66, inset 0 0 0 2px rgba(150, 190, 255, .45);
@@ -178,7 +182,7 @@
 :root.theme-aero.theme-winvista #power-pct { color: #0A2238; }
 
 /* DJ CLASS */
-:root.theme-aero.theme-winvista #body::before, :root.theme-aero.theme-winvista #judge {
+:root.theme-aero.theme-winvista #body::before, :root.theme-aero.theme-winvista .board {
   border-radius: 5px;
   background: radial-gradient(ellipse at 50% 120%, rgba(70, 226, 196, .50) 0, rgba(70, 226, 196, 0) 60%),
               linear-gradient(180deg, rgba(60, 84, 94, .90) 0, rgba(16, 34, 42, .92) 47%, rgba(0, 8, 12, .94) 50%, rgba(2, 24, 28, .94) 100%);

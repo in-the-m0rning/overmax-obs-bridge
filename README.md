@@ -439,7 +439,9 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 
 ### 累計のパネル（`session.html`）
 
-叩いたノート数（NOTES）・累計の RATE・12 段階の判定の割合を 1 枚で表示します。見出しにはプレイ数が出ます（`SESSION - 41 PLAYS`）。
+叩いたノート数（NOTES）・累計の RATE・判定の割合を 1 枚で表示します。見出しにはプレイ数が出ます（`SESSION - 41 PLAYS`）。判定は、MAX 100%・MAX 1～90%・BREAK の 3 つにまとめます（12 段階の内訳は `session_judge.txt` と `/state.json` にあります）。
+
+左のリングは、ゲームのリザルト画面と同じ描き方の判定の内訳です。12 時の位置から反時計回りに MAX 100%（黄から赤へのグラデーション）、MAX 1～90%（ピンク）の順で、BREAK の分は空きます。中央の数字は累計の RATE です。RATE は判定ごとに重みをつけた値なので、MAX 100% の割合（リングの黄の部分）とは一致しません。
 
 - OBS: ブラウザソース URL `http://127.0.0.1:30250/session`、幅 440・高さ 216
 - 大きさは [DJ CLASS パネル](#dj-classdjclasshtml)と同じです。枠は背景画像側にあり、このパネルには描かれません
@@ -449,15 +451,15 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 
 | パラメータ | 内容 |
 | --- | --- |
-| `judge=count` | 判定ごとの割合（%）の代わりに、数を表示 |
+| `judge=count` | 判定の割合（%）の代わりに、数を表示 |
 | `palette=pop` / `lime` / `pink` / `cyan` | 配色（レイアウトの palette と同じものを指定。既定 `pop`） |
 | `accent=C5F04A` | アクセント色を直接指定（`#` なし） |
-| `colors=0` | 判定を色分けしない |
+| `colors=0` | 判定を色分けしない（リングは白の濃淡になる） |
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする（幅 454・高さ 216） |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする（幅 454・高さ 216） |
 | `debug=1` | 値が無い理由と、読み取れなかったプレイの数を表示 |
 
-判定の色はゲームの JUDGEMENT DETAILS に合わせてあり、`colors.css` で変えられます。
+判定の色は、ゲームのリザルト画面のリングと、その周りに出る数字の色に合わせてあり、`colors.css` で変えられます。
 
 ## NEW RECORD のスクリーンショット
 

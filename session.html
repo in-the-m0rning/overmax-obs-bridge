@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>Overmax セッション累計パネル（DJMAX Twitch配信レイアウト用）</title>
 <!--
-  ブリッジを起動してから叩いたノート数・累計の RATE・判定ごとの割合を表示するブラウザソースです。
+  ブリッジを起動してから叩いたノート数・累計の RATE・判定の割合（MAX 100%・MAX 1～90%・BREAK）を表示するブラウザソースです。
+  左のリングはゲームのリザルト画面と同じ描き方です（12 時の位置から反時計回りに MAX 100%・MAX 1～90%。BREAK の分は空く）。
   大きさは DJ CLASS パネル（djclass.html）と同じです。専用の枠が無い背景画像では、同じ場所に置いて差し替えられます。
   OBS: ブラウザソース URL http://127.0.0.1:30250/session ／ 幅 440 ・高さ 216 ／ 位置 X1456・Y840（DJ CLASS と同じ場所のとき）
   パネルの内側は不透明です。外枠の線と色付きの影は背景画像側にあるので、このパネルには描きません。
@@ -15,7 +16,7 @@
   URL パラメータ
     palette=pop|lime|pink|cyan   配色（レイアウトの palette と同じものを指定。既定 pop）
     accent=C5F04A                アクセント色を直接指定する場合（# なし）
-    judge=count                  判定ごとの割合（%）の代わりに、数を表示
+    judge=count                  判定の割合（%）の代わりに、数を表示
     colors=0                     判定を色分けしない
     debug=1                      値が無い理由と、読み取れなかったプレイの数を表示
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
@@ -24,7 +25,7 @@
   判定の色は colors.css で変更できます。
 
   theme=aero のとき: ソースは 幅 454 ・高さ 216 ／ 位置 X1449・Y626（チャットの枠を縮めた背景画像のとき。DJ CLASS と同じ場所なら Y852）。窓の枠とガラスは背景画像側にあり、地は透明です。
-  palette は使いません。NOTES と RATE の欄の色は accent で変えられます。
+  palette は使いません。NOTES の欄の色は accent で変えられます。
 -->
 <link rel="stylesheet" href="/colors.css">
 <link rel="stylesheet" href="/themes.css">
@@ -48,7 +49,6 @@
   #panel {
     position: relative; width: 440px; height: 216px; box-sizing: border-box;
     padding: 38px 20px 16px 20px; background: var(--panel);
-    display: flex; flex-direction: column; justify-content: space-between;
   }
 
   /* 左上の傾いたタグ（djclass.html の DJ CLASS と同じ位置・大きさ） */
@@ -59,8 +59,28 @@
     font-family: var(--head); font-size: 14px; line-height: 1.2; letter-spacing: .04em; white-space: nowrap;
   }
 
-  /* 上の段: NOTES と RATE（djclass.html の DJ POWER 欄と同じ形）。RATE の幅は、100.00% が収まる幅に決めておく */
-  .stats { display: grid; grid-template-columns: minmax(0, 1fr) 182px; gap: 14px; padding-right: 3px; }
+  /* 左にリング（中央に RATE）、右に NOTES と判定の割合を縦に並べる */
+  .main { height: 162px; display: grid; grid-template: 34px minmax(0, 1fr) / 162px minmax(0, 1fr); gap: 14px; padding-right: 3px; }
+  .board { box-sizing: border-box; background: var(--well); border: 2px solid var(--ink); }
+
+  /* リングと RATE。SVG の座標は、リングの外側の半径を 100 とする（太さ 13 はゲームのリングと同じ比率）。
+     .track は空いている部分（BREAK の分と、1 プレイも終えていないとき）の下地 */
+  #ring { grid-row: 1 / 3; position: relative; display: flex; align-items: center; justify-content: center; }
+  #ring svg { width: 146px; height: 146px; }
+  #ring :is(circle, path) { fill: none; stroke-width: 13; }
+  #ring .track { stroke: rgba(255, 255, 255, .13); }
+  #ring .max_100 { stroke: url(#ring-100); }
+  #ring .max_1_90 { stroke: var(--ring-1-90); }
+  #ring.plain .max_100 { stroke: currentColor; }
+  #ring.plain .max_1_90 { stroke: currentColor; opacity: .5; }
+  .rate {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+    padding-bottom: 6px; line-height: 1; white-space: nowrap;
+  }
+  .rate .h { font-size: 13px; font-weight: 700; letter-spacing: .08em; color: var(--sub); }
+  .rate .v { font-size: 25px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* NOTES（djclass.html の DJ POWER 欄と同じ形） */
   .stat {
     height: 34px; box-sizing: border-box; display: flex; flex-direction: row; align-items: stretch;
     border: 2px solid var(--ink); background: var(--well); box-shadow: 3px 3px 0 0 var(--line); white-space: nowrap;
@@ -74,15 +94,11 @@
     font-size: 26px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
   }
 
-  /* 下の段: 判定ごとの割合。ゲームの JUDGEMENT DETAILS と同じ順で、上から下へ 4 行ずつ 3 列。
-     1 列目は MAX 100% の文字と桁数の多い数（1,234,567 まで）が入るので広くする */
-  #judge {
-    height: 112px; box-sizing: border-box; padding: 7px 10px; margin-right: 3px; background: var(--well); border: 2px solid var(--ink);
-    display: grid; grid-template-rows: repeat(4, 1fr); grid-auto-flow: column; grid-template-columns: 1.28fr 1fr 1fr; column-gap: 12px;
-  }
-  .j { display: flex; flex-direction: row; align-items: center; justify-content: space-between; white-space: nowrap; line-height: 1; }
-  .j .k { font-size: 12px; font-weight: 700; color: var(--c, var(--sub)); }
-  .j .n { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* 判定の割合。MAX 100%・MAX 1～90%・BREAK の 3 つを縦に並べる */
+  #judge { padding: 6px 11px; display: grid; grid-template-rows: repeat(3, 1fr); }
+  .j { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; line-height: 1; }
+  .j .k { font-size: 15px; font-weight: 700; color: var(--c, var(--sub)); }
+  .j .n { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
   /* ── theme=aero（Aero ガラスの配信レイアウト用） ─────────────────
      窓の枠とガラスは背景画像側にあるので、地は透明のまま、文字と部品だけを描く。ソースの大きさは窓と同じ 454 × 216。
@@ -101,7 +117,7 @@
     background: none; border: 0; box-shadow: none; transform: none;
     font: 400 18px/31px var(--aero-head); letter-spacing: 0; color: var(--text); text-shadow: 0 0 5px #fff, 0 0 8px #fff, 0 0 12px #fff, 0 0 16px #fff;
   }
-  :root.theme-aero .stats { grid-template-columns: minmax(0, 1fr) 190px; gap: 10px; padding: 0; }
+  :root.theme-aero .main { height: 161px; grid-template: 43px minmax(0, 1fr) / 161px minmax(0, 1fr); gap: 8px 10px; padding: 0; }
   :root.theme-aero .stat {
     --c: var(--accent); height: 43px; border: 0; border-radius: 8px; color: #fff; text-shadow: 0 1px 2px #06476E;
     background-color: var(--c);
@@ -113,16 +129,19 @@
   }
   :root.theme-aero .stat .h { padding: 0 0 0 13px; background: none; color: #fff; font-size: 15px; letter-spacing: .04em; }
   :root.theme-aero .stat .v { padding: 0 13px; font-size: 28px; }
-  :root.theme-aero #judge {
-    height: 110px; margin: 0; padding: 8px 12px; border: 0; border-radius: 8px; color: #fff;
+  :root.theme-aero .board {
+    border: 0; border-radius: 8px; color: #fff;
     background:
       radial-gradient(ellipse at 50% 122%, rgba(74, 200, 244, .60) 0, rgba(74, 200, 244, 0) 62%),
       linear-gradient(180deg, rgba(96, 140, 168, .92) 0, rgba(30, 66, 94, .94) 47%, rgba(4, 24, 42, .95) 50%, rgba(8, 42, 66, .94) 100%);
     box-shadow: inset 0 0 0 1px rgba(2, 16, 30, .92), inset 0 0 0 2px rgba(255, 255, 255, .32), 0 1px 0 rgba(255, 255, 255, .65);
   }
-  :root.theme-aero .j { text-shadow: 0 1px 2px #000, 0 0 3px rgba(0, 0, 0, .8); }
-  :root.theme-aero .j .k { font-size: 12px; color: var(--c, #D9F2FF); }
-  :root.theme-aero .j .n { font-size: 16px; }
+  :root.theme-aero #judge { padding: 7px 14px; }
+  :root.theme-aero .rate .h { color: #D9F2FF; }
+  :root.theme-aero .rate .v { font-size: 27px; }
+  :root.theme-aero :is(.j, .rate) { text-shadow: 0 1px 2px #000, 0 0 3px rgba(0, 0, 0, .8); }
+  :root.theme-aero .j .k { color: var(--c, #D9F2FF); }
+  :root.theme-aero .j .n { font-size: 25px; }
   :root.theme-aero #status { color: var(--text); text-shadow: 0 0 4px #fff, 0 0 4px #fff; }
 
   #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; color: var(--sub); display: none; }
@@ -131,11 +150,21 @@
 <body>
   <div id="panel">
     <div id="tag">SESSION</div>
-    <div class="stats">
-      <span class="stat"><span class="h">NOTES</span><span class="v"><span id="notes">—</span></span></span>
-      <span class="stat"><span class="h">RATE</span><span class="v"><span id="rate">—</span></span></span>
+    <div class="main">
+      <div class="board" id="ring">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <linearGradient id="ring-100" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="200">
+            <stop offset="0" style="stop-color: var(--ring-100-top)"/><stop offset="1" style="stop-color: var(--ring-100-bottom)"/>
+          </linearGradient>
+          <circle class="track" cx="100" cy="100" r="93.5"/>
+          <path class="max_1_90"/>
+          <path class="max_100"/>
+        </svg>
+        <div class="rate"><span class="h">RATE</span><span class="v"><span id="rate">—</span></span></div>
+      </div>
+      <div class="stats"><span class="stat"><span class="h">NOTES</span><span class="v"><span id="notes">—</span></span></span></div>
+      <div class="board" id="judge"></div>
     </div>
-    <div id="judge"></div>
   </div>
   <div id="status"></div>
 
@@ -146,7 +175,7 @@
   const LIME = "#C5F04A", PINK = "#FF8AD8", CYAN = "#6EE7F2";
   const PALETTES = { pop: LIME, lime: LIME, pink: PINK, cyan: CYAN };
   const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
-  // theme: 窓のデザインの配信レイアウト用の見た目（djclass.html と同じ仕組み）。値は NOTES と RATE の欄の既定のアクセント色
+  // theme: 窓のデザインの配信レイアウト用の見た目（djclass.html と同じ仕組み）。値は NOTES の欄の既定のアクセント色
   const WIN_THEMES = { aero: "#1C93D6", win9x: "#000080", winxp: "#245EDC", winvista: "#14857B" };
   const theme = q.get("theme") || "", AERO = Object.hasOwn(WIN_THEMES, theme);
   if (AERO) document.documentElement.classList.add("theme-aero", "theme-" + theme);
@@ -213,17 +242,28 @@
     el.replaceChildren(...out);
     el.setAttribute("aria-label", text);
   }
-  // 判定の欄（ゲームの JUDGEMENT DETAILS と同じ順）。色は colors.css が data-judge から決める
-  const JUDGES = ["max_100", "max_90", "max_80", "max_70", "max_60", "max_50", "max_40", "max_30", "max_20", "max_10", "max_1", "break"];
-  const cells = {};
-  for (const name of JUDGES) {
+  // 判定の欄。12 段階の判定（names は st.session.judge のキー）を 3 つにまとめて出す。色は colors.css が data-judge から決める
+  const JUDGES = [
+    { id: "max_100", label: "MAX 100%", names: ["max_100"] },
+    { id: "max_1_90", label: "MAX 1～90%", names: ["max_90", "max_80", "max_70", "max_60", "max_50", "max_40", "max_30", "max_20", "max_10", "max_1"] },
+    { id: "break", label: "BREAK", names: ["break"] },
+  ];
+  for (const j of JUDGES) {
     const row = document.createElement("div"), k = document.createElement("span"), n = document.createElement("span");
     row.className = "j"; k.className = "k"; n.className = "n";
-    if (opt.colors) row.dataset.judge = name;
-    k.textContent = name === "break" ? "BREAK" : "MAX " + name.slice(4) + "%";
+    if (opt.colors) row.dataset.judge = j.id;
+    k.textContent = j.label;
     row.append(k, n);
     $("judge").appendChild(row);
-    cells[name] = n;
+    j.cell = n;
+  }
+  $("ring").classList.toggle("plain", !opt.colors);
+
+  // リングの円弧。from・to は 1 周を 1 とした位置で、12 時の位置から反時計回り（ゲームのリングと同じ）。1 周でも描けるよう、半分ずつに分ける
+  function arc(from, to) {
+    if (!(to > from)) return "";
+    const R = 93.5, at = t => `${100 - R * Math.sin(t * 2 * Math.PI)} ${100 - R * Math.cos(t * 2 * Math.PI)}`;
+    return `M ${at(from)} A ${R} ${R} 0 0 0 ${at((from + to) / 2)} A ${R} ${R} 0 0 0 ${at(to)}`;
   }
 
   const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US") : "—");
@@ -243,8 +283,16 @@
     setLabel($("tag"), on ? "SESSION - " + fmt(s.plays) + (s.plays === 1 ? " PLAY" : " PLAYS") : "SESSION");
     setDots($("notes"), on ? fmt(s.hit_notes) : "—");
     setDots($("rate"), on ? fmtRate(s.rate) : "—");
-    for (const name of JUDGES) {
-      cells[name].textContent = !on ? "—" : opt.count ? fmt(s.judge[name]) : fmtRate(s.judge_percent[name]);
+    let pos = 0;  // リングを描き終えた位置
+    for (const j of JUDGES) {
+      const n = on ? j.names.reduce((sum, name) => sum + s.judge[name], 0) : 0;
+      // 割合は、まとめた数から計算して小数第 3 位以下を切り捨てる（ブリッジの judge_percent と同じ。切り捨て済みの割合を足すとずれる）
+      const percent = on && s.total_notes ? Math.floor(n * 10000 / s.total_notes) / 100 : null;
+      setDots(j.cell, !on ? "—" : opt.count ? fmt(n) : fmtRate(percent));
+      const part = on && s.total_notes ? n / s.total_notes : 0;
+      const seg = document.querySelector("#ring path." + j.id);  // BREAK は描かない（空ける）
+      if (seg) seg.setAttribute("d", arc(pos, pos + part));
+      pos += part;
     }
   }
 

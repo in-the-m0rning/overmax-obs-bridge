@@ -33,20 +33,13 @@
 [data-mode="6B"] { --c: var(--mode-6b); }
 [data-mode="8B"] { --c: var(--mode-8b); }
 
-/* ── 判定（session.html の判定ごとの割合） ─────────
-   ゲームのリザルト画面の JUDGEMENT DETAILS の数字の色。BREAK だけは、暗い地では読みにくいので元の #BB0000 より明るくしてある */
-[data-judge="max_100"] { --c: #FFC300; }
-[data-judge="max_90"]  { --c: #FFBE06; }
-[data-judge="max_80"]  { --c: #FDB115; }
-[data-judge="max_70"]  { --c: #FBA028; }
-[data-judge="max_60"]  { --c: #FA8D3D; }
-[data-judge="max_50"]  { --c: #F87955; }
-[data-judge="max_40"]  { --c: #F6656C; }
-[data-judge="max_30"]  { --c: #F45281; }
-[data-judge="max_20"]  { --c: #F24392; }
-[data-judge="max_10"]  { --c: #F1389F; }
-[data-judge="max_1"]   { --c: #F1389F; }
-[data-judge="break"]   { --c: #FF4A4A; }
+/* ── 判定（session.html の判定の割合） ─────────
+   ゲームのリザルト画面で、RATE のリングの周りに出る MAX 100%・MAX 1~90%・BREAK の数字の色 */
+[data-judge="max_100"]  { --c: #FFC800; }
+[data-judge="max_1_90"] { --c: #FF64BE; }
+[data-judge="break"]    { --c: #FF4128; }
+/* session.html のリング。ゲームのリングと同じ色で、MAX 100% は上から下へのグラデーション、BREAK の分は空く */
+:root { --ring-100-top: #FFC800; --ring-100-bottom: #EF7584; --ring-1-90: #F137A0; }
 
 /* ── DJ CLASS のランク（djclass.html のクラス名の文字色） ───────
    ゲームの DJ CLASS EMBLEMS の一覧画像で、ランク名の文字に使われている色。

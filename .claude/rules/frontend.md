@@ -5,9 +5,9 @@ paths:
   - "themes.css"
 ---
 
-# フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html`）
+# フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html`）
 
-- フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）と、パネル 4 つの Windows 風の見た目 `themes.css` だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
+- フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）と、パネル 5 つの Windows 風の見た目 `themes.css` だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
 - `djclass.html` は配信レイアウトの右下の DJ CLASS パネル（440×216・X1456/Y840）を置き換える固定サイズのパネルで、`state.dj_class.modes[state.dj_class.mode]` を出す（`mode=6B` で固定）。作りは `panel.html` と同じ（内側を不透明に塗り、外枠と影は背景画像側。`palette`/`accent` も同じ。pop ではこのパネルはライム）。値が無いときも隠さず「—」を出す（背景の仮テキストを覆うため）。左上のタグは見出しレイヤーと同じ位置で、CLASS UP! のときだけ `--hot` で揺れるので、OBS では見出しレイヤーより上に置く。`/state.json` のポーリングと `ink`/`paint` は他の HTML と同じものを持っている
 - 3 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの定数 `TITLE_MAX`/`TITLE_MIN` だけ）で、CSS の大きさと、パネルの中の並び（`#upper` / `#lower`。BEST 欄は下の段の右端）だけが違う
 - **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、ボタン数・難易度は各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと
@@ -26,18 +26,21 @@ paths:
 - `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰める
 - `panel_vertical.html` は配信レイアウトの縦画面（1080×1920）の楽曲情報パネル（720×300・X20/Y20。上の段の左で、右隣が DJ CLASS）用で、ソースは 720×320・X20/Y0。縦画面の見出しタグは枠の上辺にまたがる（キャンバスの Y6）ので、ソースを 20px 上に広げ、上 17px をキャンバスの地（`--canvas` #161618）、次の 3px を枠の上辺の線で塗って、見出しレイヤーの静的な NOW PLAYING を覆う（OBS では見出しレイヤーより上に置く）。タグの位置・大きさは縦・見出しレイヤーと同じ（`top: 6px; left: 16px`、20px）。中は上の段（`#upper`: ジャケット 168×168 と曲情報・ボタン数・難易度・レベル）と下の段（`#lower`: 右寄せで譜面ごとの DJ POWER と BEST 欄。幅は中身に合わせる。背景画像の BEST / DJ POWER の 2 欄はパネルの地で覆う）。レイアウト側の寸法が変わったらここも合わせる
 - `djclass_vertical.html` は縦画面の DJ CLASS パネル（300×300・X760/Y20）用で、ソースは 300×320・X760/Y0。上 20px の作りとタグの位置は `panel_vertical.html` と同じ。JS は `djclass.html` と同じもの（違うのは DJ CLASS を 2 行まで折り返して縮める `fitClass` と `CLASS_MAX`/`CLASS_MIN` だけ）で、片方を変えたらもう片方も合わせる
-- **`theme=aero`**（`panel` / `djclass` の横・縦の 4 つ。Aero ガラス版の配信レイアウト用）: JS は `<html>` に `theme-aero` をつけるだけで、見た目は各 HTML の `:root.theme-aero …` の CSS で上書きする。既定（ネオブルータリズム）の規則は変えないこと。直すときは、`theme` なしの表示が前と同じままかも確かめる
+- `session.html` はセッションの累計（`st.session`）のパネル。大きさは DJ CLASS と同じ（440×216、aero などは 454×216）で、専用の枠が無い背景画像では DJ CLASS と同じ場所で差し替えられる。aero・win9x・winxp・winvista の横画面には、チャットの枠を 534 → 308 に縮めて累計の枠を足した背景画像があり、位置は X1449/Y626（チャットのソースは X1456/Y339・440×270）。上の段が NOTES（`hit_notes`）と RATE、下の段（`#judge`）が 12 段階の判定、プレイ数は見出しに出す。判定の色は `colors.css` の `data-judge`（ゲームの数字の色。BREAK だけ明るくしてある）
+  - `.stat`（NOTES / RATE）と `#judge` は、`djclass.html` の `#power` と `#body::before`（黒い板）に見た目をそろえ、`themes.css` では同じ規則にまとめて書いてある。片方だけを変えないこと
+  - 欄の幅は、NOTES が 7 桁、RATE が 100.00%、MAX 100% の数（`judge=count`）が 7 桁、ほかの判定の数が 5 桁まで収まる大きさ
+- **`theme=aero`**（`panel` / `djclass` の横・縦の 4 つと `session`。Aero ガラス版の配信レイアウト用）: JS は `<html>` に `theme-aero` をつけるだけで、見た目は各 HTML の `:root.theme-aero …` の CSS で上書きする。既定（ネオブルータリズム）の規則は変えないこと。直すときは、`theme` なしの表示が前と同じままかも確かめる
   - ソースの大きさは背景画像の窓の外形と同じ（横 706×216・454×216、縦 738×296・308×296）。枠とガラスは背景側なので地は塗らない。中身は枠（左右と下 7px、上は横 31px・縦 30px）の内側に収める。見出し（`#tag`）はタイトルバーに描き、左のアイコンは背景側にある。見出しはメイリオ（`--aero-head`。太さは標準の 400。背景画像の見出しと同じ）で、背景画像の見出しと文字の下端（ベースライン）をそろえる: 横はタイトルバーの上から 22px、縦は 23px。メイリオは文字が行の上寄りに出るので、行の高さと `top` で決めている（NEW RECORD! / CLASS UP! のボタンも同じ高さ）
   - 光沢は `--c` から `color-mix()` で作る（白 62% → 白 20% → 47%/50% の境 → 黒 16% → `--c`）。色は `colors.css` のまま。`ink()` は aero のときだけ境目を変え（中くらいの明るさでは白）、選んだ方を `data-ink` に入れて文字の影に使う
   - `panel` のバー（`.bar`）は aero だけで表示する。バーは DJ POWER の欄（`#power-bar`。`dj_power / dj_power_max`）につけ、DJ POWER を出さないとき（`body.no-power`）だけ BEST / RATE の欄（`#best-bar`。RATE の %）につける。DJ POWER のバーの中には割合（`#power-pct`）を出し、最大値のとき（小数第 4 位まで同じ）だけ `#power-bar` に `.full` をつけて金色にする。% は小数第 3 位を切り捨てる（最大値に届いていないのに 100.00% と出さないため）。`#best-bar` には % も金色もつけない（すぐ右に同じ数値が出るため）。`#mark` は曲情報の右下に重ねるので、出ているときは `:has()` で `#artist`・`.chart` の右を空ける
   - `djclass` は、ランクの色が明るいガラスの上では読めないので、`#body::before` の黒い板に載せる。縦は `#mid` を `display: contents` にして、`#body` の grid に並べ直している
-- **`theme=win9x` / `winxp` / `winvista`**（Windows 95/98・XP・Vista 風の配信レイアウト用。同じ 4 つ）: JS（`WIN_THEMES`）が `<html>` に `theme-aero` と `theme-win9x` などの両方をつける。並びと大きさは各 HTML の `:root.theme-aero …` をそのまま使い、`themes.css` の `:root.theme-aero.theme-win9x …` が色・形・フォントだけを上書きする。aero の寸法を変えると 4 つの見た目すべてに効くので、全部で確かめる
+- **`theme=win9x` / `winxp` / `winvista`**（Windows 95/98・XP・Vista 風の配信レイアウト用。同じ 5 つ）: JS（`WIN_THEMES`）が `<html>` に `theme-aero` と `theme-win9x` などの両方をつける。並びと大きさは各 HTML の `:root.theme-aero …` をそのまま使い、`themes.css` の `:root.theme-aero.theme-win9x …` が色・形・フォントだけを上書きする。aero の寸法を変えると 4 つの見た目すべてに効くので、全部で確かめる
   - ソースの大きさ・位置は aero と同じ。窓の枠・地・アイコンは背景画像側。`win9x`・`winxp` の地は不透明の灰色・ベージュ、`winvista` は暗いガラス（文字は白）
   - 見出しは背景画像の見出しと同じフォントで、文字の下端も aero と同じ高さ（横 22px・縦 23px）にそろえる。`win9x` と `winxp` は MS UI ゴシックで、メイリオと文字の上下の寸法（MS UI ゴシックは 0.859 : 0.141）が違うので、`margin-top` と `line-height` で合わせている
   - 縦画面のパネルだけの調整は `:root…:has(#above)` で分ける（`#above` は縦の 2 つにだけある）。`#power` は panel（ただの文字）と djclass（欄）で役割が違うので、djclass の方は `.bottom #power` で指定する
   - `win9x` の文字は、低解像度の画面のようなドットで描く。MS UI ゴシックは 10〜22px の文字にドットの字形を内蔵していて（実機の Chromium で確認。23px からはなめらかな輪郭になる）、その字形をそのまま使う
     - 文字の大きさは、となりの文字とくっつきにくい 12・13・15・16・17・19・21・22px か、その 2 倍（24・26・32・34・38px）だけを使う（14・18・20px はくっつきやすい）
-    - 24px 以上は、JS の `setDots`（4 つの HTML で同じ）が半分の大きさの字形を canvas に描いて 2 倍に拡大する。なめらかな輪郭をあとから 2px のマス目で切ると、線の太さが 1 ドットと 2 ドットでばらついて崩れるので、この方法に戻さない。文字の色・大きさ・テキストを変えたら `setDots` を呼び直す（`win9x` 以外では文字を入れるだけ）
+    - 24px 以上は、JS の `setDots`（5 つの HTML で同じ）が半分の大きさの字形を canvas に描いて 2 倍に拡大する。なめらかな輪郭をあとから 2px のマス目で切ると、線の太さが 1 ドットと 2 ドットでばらついて崩れるので、この方法に戻さない。文字の色・大きさ・テキストを変えたら `setDots` を呼び直す（`win9x` 以外では文字を入れるだけ）
     - 太字に `font-weight` を使わない（ブラウザの太字はにじんで、となりの文字とくっつく）。`text-shadow: 1px 0 currentColor` と `letter-spacing: 1px` で、昔の Windows と同じ 1px ずらした重ね書きにする。`letter-spacing` は整数にする（小数だと間隔が不ぞろいになる）
     - `themes.css` の `--dot`（輪郭のなめらかさをなくす SVG フィルター）は、字形を内蔵していない文字（ハングルなど）のためのもの。要素全体にかかるので、地のある部品は JS の `setLabel` が文字を `.t` で包み、`.t` だけにかける
     - この環境の外で見るときは、本物の MS UI ゴシックが要る。代わりのフォントでは字形の崩れを確かめられない

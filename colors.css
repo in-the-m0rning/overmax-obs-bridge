@@ -1,5 +1,5 @@
 /*
-  色分けの設定（overlay.html・panel.html・panel_vertical.html・djclass.html・djclass_vertical.html で共通。ブリッジが /colors.css として配信）
+  色分けの設定（overlay.html・panel.html・panel_vertical.html・djclass.html・djclass_vertical.html・session.html で共通。ブリッジが /colors.css として配信）
 
   ボタン数・難易度・収録DLC のバッジの色を決めます。
   色を書き換えて保存し、OBS でソースを右クリック→「更新」すると反映されます。
@@ -32,6 +32,21 @@
 [data-mode="5B"] { --c: var(--mode-5b); }
 [data-mode="6B"] { --c: var(--mode-6b); }
 [data-mode="8B"] { --c: var(--mode-8b); }
+
+/* ── 判定（session.html の判定ごとの割合） ─────────
+   ゲームのリザルト画面の JUDGEMENT DETAILS の数字の色。BREAK だけは、暗い地では読みにくいので元の #BB0000 より明るくしてある */
+[data-judge="max_100"] { --c: #FFC300; }
+[data-judge="max_90"]  { --c: #FFBE06; }
+[data-judge="max_80"]  { --c: #FDB115; }
+[data-judge="max_70"]  { --c: #FBA028; }
+[data-judge="max_60"]  { --c: #FA8D3D; }
+[data-judge="max_50"]  { --c: #F87955; }
+[data-judge="max_40"]  { --c: #F6656C; }
+[data-judge="max_30"]  { --c: #F45281; }
+[data-judge="max_20"]  { --c: #F24392; }
+[data-judge="max_10"]  { --c: #F1389F; }
+[data-judge="max_1"]   { --c: #F1389F; }
+[data-judge="break"]   { --c: #FF4A4A; }
 
 /* ── DJ CLASS のランク（djclass.html のクラス名の文字色） ───────
    ゲームの DJ CLASS EMBLEMS の一覧画像で、ランク名の文字に使われている色。

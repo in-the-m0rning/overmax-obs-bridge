@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Overmax セッション累計パネル（DJMAX Twitch配信レイアウト用）</title>
+<!--
+  ブリッジを起動してから叩いたノート数・累計の RATE・判定ごとの割合を表示するブラウザソースです。
+  大きさは DJ CLASS パネル（djclass.html）と同じです。専用の枠が無い背景画像では、同じ場所に置いて差し替えられます。
+  OBS: ブラウザソース URL http://127.0.0.1:30250/session ／ 幅 440 ・高さ 216 ／ 位置 X1456・Y840（DJ CLASS と同じ場所のとき）
+  パネルの内側は不透明です。外枠の線と色付きの影は背景画像側にあるので、このパネルには描きません。
+
+  値はリザルト画面の JUDGEMENT DETAILS を OCR で読んで足したものです（README の「セッションの累計」を参照）。
+  OCR が使えないときは「—」のままです。
+
+  URL パラメータ
+    palette=pop|lime|pink|cyan   配色（レイアウトの palette と同じものを指定。既定 pop）
+    accent=C5F04A                アクセント色を直接指定する場合（# なし）
+    judge=count                  判定ごとの割合（%）の代わりに、数を表示
+    colors=0                     判定を色分けしない
+    debug=1                      値が無い理由と、読み取れなかったプレイの数を表示
+    theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
+    theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
+
+  判定の色は colors.css で変更できます。
+
+  theme=aero のとき: ソースは 幅 454 ・高さ 216 ／ 位置 X1449・Y626（チャットの枠を縮めた背景画像のとき。DJ CLASS と同じ場所なら Y852）。窓の枠とガラスは背景画像側にあり、地は透明です。
+  palette は使いません。NOTES と RATE の欄の色は accent で変えられます。
+-->
+<link rel="stylesheet" href="/colors.css">
+<link rel="stylesheet" href="/themes.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@500;700&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --accent: #C5F04A;   /* DJ CLASS パネルと同じ色（pop / lime） */
+    --panel: #232326;
+    --well: #2E2E33;
+    --line: #F4F4F0;
+    --text: #F4F4F0;
+    --sub: #B9B9B3;
+    --ink: #111111;
+    --grot: "Space Grotesk", "Noto Sans JP", "Noto Sans CJK JP", "Segoe UI", sans-serif;
+    --head: "Bauhaus 93", "Archivo Black", "Arial Black", sans-serif;  /* 左上の見出しタグ（djclass.html と同じ） */
+  }
+  html, body { margin: 0; padding: 0; width: 440px; height: 216px; overflow: hidden; background: transparent; }
+  body { font-family: var(--grot); color: var(--text); }
+
+  #panel {
+    position: relative; width: 440px; height: 216px; box-sizing: border-box;
+    padding: 38px 20px 16px 20px; background: var(--panel);
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+
+  /* 左上の傾いたタグ（djclass.html の DJ CLASS と同じ位置・大きさ） */
+  #tag {
+    position: absolute; top: 6px; left: 12px; z-index: 2; padding: 2px 10px;
+    background: var(--accent); color: var(--ink); border: 2px solid var(--ink);
+    box-shadow: 3px 3px 0 0 var(--line); transform: rotate(-2deg);
+    font-family: var(--head); font-size: 14px; line-height: 1.2; letter-spacing: .04em; white-space: nowrap;
+  }
+
+  /* 上の段: NOTES と RATE（djclass.html の DJ POWER 欄と同じ形）。RATE の幅は、100.00% が収まる幅に決めておく */
+  .stats { display: grid; grid-template-columns: minmax(0, 1fr) 182px; gap: 14px; padding-right: 3px; }
+  .stat {
+    height: 34px; box-sizing: border-box; display: flex; flex-direction: row; align-items: stretch;
+    border: 2px solid var(--ink); background: var(--well); box-shadow: 3px 3px 0 0 var(--line); white-space: nowrap;
+  }
+  .stat .h {
+    display: flex; align-items: center; padding: 0 8px; background: var(--line); color: var(--ink);
+    font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .08em;
+  }
+  .stat .v {
+    flex: 1 1 auto; display: flex; align-items: center; justify-content: flex-end; padding: 0 10px;
+    font-size: 26px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+  }
+
+  /* 下の段: 判定ごとの割合。ゲームの JUDGEMENT DETAILS と同じ順で、上から下へ 4 行ずつ 3 列。
+     1 列目は MAX 100% の文字と桁数の多い数（1,234,567 まで）が入るので広くする */
+  #judge {
+    height: 112px; box-sizing: border-box; padding: 7px 10px; margin-right: 3px; background: var(--well); border: 2px solid var(--ink);
+    display: grid; grid-template-rows: repeat(4, 1fr); grid-auto-flow: column; grid-template-columns: 1.28fr 1fr 1fr; column-gap: 12px;
+  }
+  .j { display: flex; flex-direction: row; align-items: center; justify-content: space-between; white-space: nowrap; line-height: 1; }
+  .j .k { font-size: 12px; font-weight: 700; color: var(--c, var(--sub)); }
+  .j .n { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* ── theme=aero（Aero ガラスの配信レイアウト用） ─────────────────
+     窓の枠とガラスは背景画像側にあるので、地は透明のまま、文字と部品だけを描く。ソースの大きさは窓と同じ 454 × 216。
+     判定の色（黄色など）は明るいガラスの上では読めないので、黒いガラスの板に載せる（djclass.html のクラス名と同じ） */
+  :root.theme-aero, :root.theme-aero body { width: 454px; height: 216px; }
+  :root.theme-aero {
+    --aero: "Segoe UI", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+    --aero-head: "Meiryo", "メイリオ", "Segoe UI", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;  /* 見出し */
+    --text: #0A2238;
+  }
+  :root.theme-aero body { font-family: var(--aero); }
+  :root.theme-aero #panel { width: 454px; height: 216px; padding: 40px 17px 15px 17px; background: none; }
+  /* 見出しは窓のタイトルバーの文字（djclass.html と同じ） */
+  :root.theme-aero #tag {
+    left: 37px; top: 1px; height: 31px; padding: 0;
+    background: none; border: 0; box-shadow: none; transform: none;
+    font: 400 18px/31px var(--aero-head); letter-spacing: 0; color: var(--text); text-shadow: 0 0 5px #fff, 0 0 8px #fff, 0 0 12px #fff, 0 0 16px #fff;
+  }
+  :root.theme-aero .stats { grid-template-columns: minmax(0, 1fr) 190px; gap: 10px; padding: 0; }
+  :root.theme-aero .stat {
+    --c: var(--accent); height: 43px; border: 0; border-radius: 8px; color: #fff; text-shadow: 0 1px 2px #06476E;
+    background-color: var(--c);
+    background-image:
+      radial-gradient(ellipse at 50% 118%, color-mix(in srgb, var(--c), #fff 72%) 0, transparent 62%),
+      linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 62%) 0, color-mix(in srgb, var(--c), #fff 20%) 47%,
+                              color-mix(in srgb, var(--c), #000 16%) 50%, var(--c) 100%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c), #000 48%), inset 0 0 0 2px rgba(255, 255, 255, .55), 0 1px 3px rgba(4, 30, 54, .45);
+  }
+  :root.theme-aero .stat .h { padding: 0 0 0 13px; background: none; color: #fff; font-size: 15px; letter-spacing: .04em; }
+  :root.theme-aero .stat .v { padding: 0 13px; font-size: 28px; }
+  :root.theme-aero #judge {
+    height: 110px; margin: 0; padding: 8px 12px; border: 0; border-radius: 8px; color: #fff;
+    background:
+      radial-gradient(ellipse at 50% 122%, rgba(74, 200, 244, .60) 0, rgba(74, 200, 244, 0) 62%),
+      linear-gradient(180deg, rgba(96, 140, 168, .92) 0, rgba(30, 66, 94, .94) 47%, rgba(4, 24, 42, .95) 50%, rgba(8, 42, 66, .94) 100%);
+    box-shadow: inset 0 0 0 1px rgba(2, 16, 30, .92), inset 0 0 0 2px rgba(255, 255, 255, .32), 0 1px 0 rgba(255, 255, 255, .65);
+  }
+  :root.theme-aero .j { text-shadow: 0 1px 2px #000, 0 0 3px rgba(0, 0, 0, .8); }
+  :root.theme-aero .j .k { font-size: 12px; color: var(--c, #D9F2FF); }
+  :root.theme-aero .j .n { font-size: 16px; }
+  :root.theme-aero #status { color: var(--text); text-shadow: 0 0 4px #fff, 0 0 4px #fff; }
+
+  #status { position: absolute; right: 6px; bottom: 2px; font-size: 11px; color: var(--sub); display: none; }
+</style>
+</head>
+<body>
+  <div id="panel">
+    <div id="tag">SESSION</div>
+    <div class="stats">
+      <span class="stat"><span class="h">NOTES</span><span class="v"><span id="notes">—</span></span></span>
+      <span class="stat"><span class="h">RATE</span><span class="v"><span id="rate">—</span></span></span>
+    </div>
+    <div id="judge"></div>
+  </div>
+  <div id="status"></div>
+
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  // レイアウトの palette と同じ配色（DJ CLASS パネルの色。djclass.html と同じ）
+  const LIME = "#C5F04A", PINK = "#FF8AD8", CYAN = "#6EE7F2";
+  const PALETTES = { pop: LIME, lime: LIME, pink: PINK, cyan: CYAN };
+  const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
+  // theme: 窓のデザインの配信レイアウト用の見た目（djclass.html と同じ仕組み）。値は NOTES と RATE の欄の既定のアクセント色
+  const WIN_THEMES = { aero: "#1C93D6", win9x: "#000080", winxp: "#245EDC", winvista: "#14857B" };
+  const theme = q.get("theme") || "", AERO = Object.hasOwn(WIN_THEMES, theme);
+  if (AERO) document.documentElement.classList.add("theme-aero", "theme-" + theme);
+  const accent = hex(q.get("accent")) || (AERO ? WIN_THEMES[theme] : PALETTES[q.get("palette")] || LIME);
+  document.documentElement.style.setProperty("--accent", accent);
+
+  const opt = {
+    count: q.get("judge") === "count",
+    colors: q.get("colors") !== "0",
+    debug: q.get("debug") === "1",
+    poll: Math.max(150, Number(q.get("poll")) || 400),
+  };
+
+  const $ = id => document.getElementById(id);
+  // win9x は文字だけをドットで描く（themes.css の .t）。地のある部品の文字は span で包んで、地にはかからないようにする
+  const setLabel = (el, text) => {
+    el.textContent = text;
+    if (theme !== "win9x" || !text) return;
+    const t = document.createElement("span");
+    t.className = "t";
+    t.textContent = text;
+    el.replaceChildren(t);
+  };
+  // win9x の大きい文字（24px 以上）。MS UI ゴシックは 22px までの文字にドットの字形を内蔵しているので、半分の大きさで描いてから
+  // 縦横 2 倍に拡大する（なめらかな輪郭をあとから 2px のドットに切ると、線の太さがばらつくため）。
+  // 太字は昔の Windows と同じく、1 ドットずらした重ね書き。
+  // 字形を内蔵していない文字（ハングルなど）のなめらかさは、themes.css の --dot でなくす。文字の色・大きさ・テキストが変わったら呼び直す。win9x 以外では文字を入れるだけ
+  const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  function setDots(el, text) {
+    if (theme !== "win9x") { if (el.textContent !== text) el.textContent = text; return; }
+    el.textContent = text;
+    el.style.wordSpacing = "";
+    const cs = getComputedStyle(el), size = parseFloat(cs.fontSize), n = Math.round(size / 2);  // n: 元の字形の大きさ
+    if (!text || size < 24) return;
+    const PAD = 3, up = Math.round(n * 0.859), H = n + PAD * 2;  // 0.859: MS UI ゴシックの、文字の上端からベースラインまでの割合
+    const use = px => { pen.font = `400 ${px}px ${cs.fontFamily}`; pen.letterSpacing = "1px"; };
+    use(size); const space = pen.measureText(" ").width;
+    use(n); el.style.wordSpacing = (pen.measureText(" ").width * 2 - space) + "px";
+    let ink = cs.color;
+    if (el.dataset.tier === "lord") {  // 縦のグラデーション（colors.css の --tier-gradient と同じ配色）
+      ink = pen.createLinearGradient(0, PAD, 0, PAD + n);
+      ink.addColorStop(0.45, cs.getPropertyValue("--tier-lord-top").trim());
+      ink.addColorStop(0.7, cs.getPropertyValue("--tier-lord-bottom").trim());
+    }
+    const out = [];
+    for (const word of text.split(" ")) {  // 単語ごとに分けて、折り返せるようにする
+      if (out.length) out.push(" ");
+      if (!word) continue;
+      use(n);
+      const W = Math.ceil(pen.measureText(word).width) + 2;
+      pen.canvas.width = W; pen.canvas.height = H;  // 消去もかねる（設定は元に戻る）
+      use(n);
+      pen.fillStyle = ink;
+      pen.fillText(word, 2, PAD + up);
+      pen.fillText(word.replace(/%$/, ""), 3, PAD + up);  // % は太字にするとつぶれる
+      const c = document.createElement("canvas");
+      c.width = W * 2; c.height = H * 2;
+      c.style.cssText = `margin: ${-PAD * 2}px 0 ${-PAD * 2}px -4px; vertical-align: ${(up - n) * 2}px;`;
+      const x = c.getContext("2d");
+      x.imageSmoothingEnabled = false;
+      x.drawImage(pen.canvas, 0, 0, W * 2, H * 2);
+      out.push(c);
+    }
+    el.replaceChildren(...out);
+    el.setAttribute("aria-label", text);
+  }
+  // 判定の欄（ゲームの JUDGEMENT DETAILS と同じ順）。色は colors.css が data-judge から決める
+  const JUDGES = ["max_100", "max_90", "max_80", "max_70", "max_60", "max_50", "max_40", "max_30", "max_20", "max_10", "max_1", "break"];
+  const cells = {};
+  for (const name of JUDGES) {
+    const row = document.createElement("div"), k = document.createElement("span"), n = document.createElement("span");
+    row.className = "j"; k.className = "k"; n.className = "n";
+    if (opt.colors) row.dataset.judge = name;
+    k.textContent = name === "break" ? "BREAK" : "MAX " + name.slice(4) + "%";
+    row.append(k, n);
+    $("judge").appendChild(row);
+    cells[name] = n;
+  }
+
+  const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US") : "—");
+  const fmtRate = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");  // ブリッジが小数第 2 位までで切り捨てた値
+
+  function setStatus(msg) {
+    const el = $("status");
+    el.textContent = msg;
+    el.style.display = opt.debug && msg ? "block" : "none";
+  }
+
+  function render(st) {
+    const s = st.session;  // 対応していない版のブリッジでは無い
+    const on = Boolean(s && s.enabled);
+    setStatus(!on ? "OCR が使えないため、累計を取れません"
+      : s.missed ? "読み取れなかったプレイ: " + s.missed : "");
+    setLabel($("tag"), on ? "SESSION - " + fmt(s.plays) + (s.plays === 1 ? " PLAY" : " PLAYS") : "SESSION");
+    setDots($("notes"), on ? fmt(s.hit_notes) : "—");
+    setDots($("rate"), on ? fmtRate(s.rate) : "—");
+    for (const name of JUDGES) {
+      cells[name].textContent = !on ? "—" : opt.count ? fmt(s.judge[name]) : fmtRate(s.judge_percent[name]);
+    }
+  }
+
+  let lastVersion = -1;
+  async function tick() {
+    try {
+      const res = await fetch("/state.json", { cache: "no-store" });
+      const st = await res.json();
+      if (st.version !== lastVersion) {
+        lastVersion = st.version;
+        render(st);
+      }
+    } catch (e) {
+      lastVersion = -1;
+      setStatus("ブリッジに接続できません");
+    } finally {
+      setTimeout(tick, opt.poll);
+    }
+  }
+  tick();
+})();
+</script>
+</body>
+</html>

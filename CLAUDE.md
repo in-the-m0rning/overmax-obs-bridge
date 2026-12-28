@@ -28,7 +28,7 @@ build_exe.bat                               # dist\overmax_obs_bridge.exe をビ
 curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ```
 
-- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` / `themes.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
+- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html` / `colors.css` / `themes.css` はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
 - **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ。HTML・CSS は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file()` が exe の横の同名ファイルを優先する。配信するファイルを増やしたら `resource_file()` を通し、`build_exe.bat` の `--add-data` にも追加する。バッチは cmd の文字コードで化けないよう ASCII だけで書く。`build_exe.bat` は `build\venv` に `requirements-ocr.txt` も入れ、`--collect-all rapidocr_onnxruntime`（パッケージ内の OCR モデルと設定ファイル）をつけて OCR ごと exe に入れる（約 100 MB）。rapidocr-onnxruntime は Python 3.8〜3.12 なので、バッチは `py -3.12`〜`-3.8` を優先して venv を作る。入れられなかったら警告を出して OCR なしでビルドし、その exe は起動時と `--ocr-test` で「この exe には OCR が入っていません」と案内する（`FROZEN` のときの分岐）。OCR 入りの exe の確認は、`--ocr-test` の出力が Python 版と一致するかで見る
 - 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
 
@@ -75,7 +75,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
   - Overmax の `scene` は、リザルト画面が出たままでも `Unknown` に途切れる（約 2 秒ごとの判定に 1 回失敗しただけで途切れる。実ログでは入って 3 秒前後で途切れることが多く、そのまま選曲画面まで戻らないこともあった）。生の `scene` が Result の間だけ撮っていたときは、判定欄が出る前の画面しか残らないことがあった（93 枚中 8 枚）。そのため `Unknown` の間も、ゲームが前面なら撮る（`game_is_foreground`。前面でないと他のウィンドウが写り込む）。ただし帯も判定欄も写っていない画面は、暗転などを残さないよう、生の `scene` が Result のときだけ使う（`display_scene` は途切れてもリザルトのままなので使えない）
   - `finish()` は、判定欄まで出そろった画面が `FULL_SHOTS` 枚撮れるまで待つ（報酬の画面 GOT REWARDS が重なっていると、閉じるまで判定欄が見えない）。リザルト画面を抜けるか `MAX_WAIT` 秒で打ち切り、それまでで一番良い画面を使う。待っている間は `PlayRecorder` が止まるので、CSV の保存とスコアの保留の解除より後に呼ぶ
   - 撮影は `result_ocr.grab_game`（ctypes の GDI。mss と同じ BitBlt）、PNG 化は `result_ocr.encode_png`（zlib）で、OCR のパッケージが無くても `--no-ocr` でも動く。`--no-record` のときは `writer` が None で、OCR も使わずにスクリーンショットだけ撮る
-- **セッションの累計**: `_record_play` が OCR の結果（CSV に書くものと同じ `rec["judge"]`。読めなければ None）を `add_session_play` に渡し、`BridgeState` が起動してからの判定数を足していく。`snapshot()` の `session` と `obs_text/session_*.txt` に出る。累計は CSV の行の合計と常に一致するようにする（1 プレイに 1 回だけ、曲が分からないときに CSV に書かずに戻る分岐より前で呼ぶ。曲が分からないプレイだけは CSV に無い）。RATE は曲ごとの平均ではなく判定数の加重平均（`JUDGE_WEIGHTS`）で、`floor_percent` で切り捨てる（実際の記録 105 件で、ゲームの RATE と一致することを確認）。OCR の準備ができていないと `enabled` は false
+- **セッションの累計**: `_record_play` が OCR の結果（CSV に書くものと同じ `rec["judge"]`。読めなければ None）を `add_session_play` に渡し、`BridgeState` が起動してからの判定数を足していく。`snapshot()` の `session` と `obs_text/session_*.txt` に出る（表示用のパネルは `session.html`）。累計は CSV の行の合計と常に一致するようにする（1 プレイに 1 回だけ、曲が分からないときに CSV に書かずに戻る分岐より前で呼ぶ。曲が分からないプレイだけは CSV に無い）。RATE は曲ごとの平均ではなく判定数の加重平均（`JUDGE_WEIGHTS`）で、`floor_percent` で切り捨てる（実際の記録 105 件で、ゲームの RATE と一致することを確認）。OCR の準備ができていないと `enabled` は false
 - `result_ocr.py` は標準ライブラリだけで import できるようにしておく（外部パッケージは関数の中で import し、そろっているかは `available()` が `importlib.util.find_spec` で確かめる）。トップレベルで import すると、パッケージが無いときに `result_ocr` ごと import に失敗し、「未インストール」ではなく「result_ocr.py が見つかりません」と表示されてしまう
 
 ### DJ CLASS（`DjClassFetcher` / `VArchiveClient`）
@@ -122,7 +122,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 例外は追記していく `play_records.csv` で、`PlayRecordWriter` が UTF-8（BOM 付き。Excel で文字化けしないため）で追記する。Excel で開いたままで書けないときは `play_records.pending.csv` に退避し、次に書けたときに元のファイルへ戻す。先頭行が `RECORD_COLUMNS` と違う既存のファイルは、日時つきの別名に移して新しく始める。
 
-## フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html`）
+## フロントエンド（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html`）
 
 HTML・CSS の決まり（HTML 間で重複している処理、色分けの仕組み、各パネルの寸法と配置など）は `.claude/rules/frontend.md` にある（`*.html`・`colors.css`・`themes.css` を扱うときに読み込まれる）。
 

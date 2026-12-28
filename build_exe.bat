@@ -49,6 +49,7 @@ build\venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --con
   --add-data "%~dp0panel_vertical.html;." ^
   --add-data "%~dp0djclass.html;." ^
   --add-data "%~dp0djclass_vertical.html;." ^
+  --add-data "%~dp0session.html;." ^
   --add-data "%~dp0colors.css;." ^
   --add-data "%~dp0themes.css;." ^
   --add-data "%~dp0song_titles.json;." ^

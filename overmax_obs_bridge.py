@@ -24,6 +24,7 @@ HTML と JSON を配信することでその問題を回避します。
                                                            varchive.json にニックネームを書いたときだけ。
                                                            縦画面用は /djclass-vertical)
   7. 譜面ごとの DJ POWER: 楽曲情報のパネルに表示             (V-Archive Open API から取得。DJ CLASS と同じ設定で有効になる)
+  8. セッションの累計:  http://127.0.0.1:30250/session    (起動してから叩いたノート数・累計の RATE・判定ごとの割合。OCR が使えるときだけ)
 
 必要なもの: Python 3.8 以降（追加パッケージ不要）
 プレイ記録にスコア・判定数・DJ POWER を入れる場合のみ requirements-ocr.txt のパッケージが必要（result_ocr.py）
@@ -2205,6 +2206,8 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
                 self._send_file(resource_file("djclass.html"))
             elif path in ("/djclass-vertical", "/djclass_vertical.html"):  # 縦画面用の DJ CLASS
                 self._send_file(resource_file("djclass_vertical.html"))
+            elif path in ("/session", "/session.html"):  # セッションの累計（DJ CLASS と同じ大きさ）
+                self._send_file(resource_file("session.html"))
             elif path == "/colors.css":  # ボタン数・難易度・DLC の色分け（すべての HTML で共通）
                 self._send_file(resource_file("colors.css"), "text/css; charset=utf-8")
             elif path == "/themes.css":  # Windows 風の配信レイアウト用の見た目（パネルで共通）
@@ -2395,6 +2398,7 @@ def main() -> int:
     log(f"  ジャケットだけ表示   : http://127.0.0.1:{args.port}/?view=jacket")
     log(f"  DJ CLASS             : http://127.0.0.1:{args.port}/djclass  （{djclass_note}）")
     log(f"  DJ CLASS（縦画面）   : http://127.0.0.1:{args.port}/djclass-vertical  （300×320、X760 / Y0）")
+    log(f"  セッションの累計     : http://127.0.0.1:{args.port}/session  （440×216。OCR が使えるときだけ）")
     log(f"  状態確認用 JSON      : http://127.0.0.1:{args.port}/state.json")
     if out_dir is not None:
         log(f"  テキスト・画像出力先 : {out_dir.resolve()}")

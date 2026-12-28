@@ -33,8 +33,9 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | ジャケットだけ | ブラウザ | URL `http://127.0.0.1:30250/?view=jacket`、幅・高さを同じ値に |
 | 配信レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass`、幅 440・高さ 216、位置 X1456・Y840（[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
 | 縦画面レイアウトの DJ CLASS パネル | ブラウザ | URL `http://127.0.0.1:30250/djclass-vertical`、幅 300・高さ 320、位置 X760・Y0（縦キャンバス 1080×1920。[DJ CLASS](#dj-classdjclasshtml) の設定が必要） |
-| 上の 4 つのパネルの Aero ガラス版 | ブラウザ | URL に `?theme=aero` をつける。大きさと位置も変わる（→「[Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)」） |
-| 上の 4 つのパネルの Windows 95/98・XP・Vista 風 | ブラウザ | URL に `?theme=win9x`・`?theme=winxp`・`?theme=winvista` をつける。大きさと位置は Aero ガラス版と同じ（→「[Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)」） |
+| セッションの累計パネル | ブラウザ | URL `http://127.0.0.1:30250/session`、幅 440・高さ 216（→「[累計のパネル](#累計のパネルsessionhtml)」） |
+| 上の 5 つのパネルの Aero ガラス版 | ブラウザ | URL に `?theme=aero` をつける。大きさと位置も変わる（→「[Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)」） |
+| 上の 5 つのパネルの Windows 95/98・XP・Vista 風 | ブラウザ | URL に `?theme=win9x`・`?theme=winxp`・`?theme=winvista` をつける。大きさと位置は Aero ガラス版と同じ（→「[Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)」） |
 | 文字だけ | テキスト (GDI+) | 「ファイルからの読み取り」で `obs_text\now_playing.txt` など |
 | ジャケット画像 | 画像 | `obs_text\jacket.jpg`（曲が変わると自動で再読み込み） |
 
@@ -45,7 +46,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 1. Python 3.8〜3.12 が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller と OCR のパッケージ（約 300 MB）を `build\venv` にダウンロードするのでネット接続が必要）。Python 3.13 以降しか無い PC でもビルドはできますが、OCR の入っていない exe になります（最後に `OCR: NOT included` と表示されます）
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
-- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `colors.css` / `themes.css` / `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
+- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html` / `colors.css` / `themes.css` / `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
 - `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。Overmax の場所を書く設定ファイル `bridge.ini` も、最初に起動したときに exe と同じフォルダに作られます。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
@@ -223,7 +224,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ## Aero ガラス版の配信レイアウト（`theme=aero`）
 
-楽曲情報と DJ CLASS のパネル（横・縦の 4 つ）は、URL に `?theme=aero` をつけると、Windows 7 の Aero 風の配信レイアウトに合わせた見た目になります。つけなければ今までと同じ見た目です。
+楽曲情報と DJ CLASS のパネル（横・縦の 4 つ）と[セッションの累計のパネル](#累計のパネルsessionhtml)は、URL に `?theme=aero` をつけると、Windows 7 の Aero 風の配信レイアウトに合わせた見た目になります。つけなければ今までと同じ見た目です。
 
 | ソース | URL | 幅 × 高さ | 位置 |
 | --- | --- | --- | --- |
@@ -231,6 +232,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | DJ CLASS | `http://127.0.0.1:30250/djclass?theme=aero` | 454 × 216 | X1449・Y852 |
 | 楽曲情報（縦画面） | `http://127.0.0.1:30250/panel-vertical?theme=aero` | 738 × 296 | X13・Y9 |
 | DJ CLASS（縦画面） | `http://127.0.0.1:30250/djclass-vertical?theme=aero` | 308 × 296 | X759・Y9 |
+| セッションの累計 | `http://127.0.0.1:30250/session?theme=aero` | 454 × 216 | X1449・Y626（チャットの枠を縮めた背景画像のとき。→「[累計のパネル](#累計のパネルsessionhtml)」） |
 
 - ソースの大きさは、背景画像の窓と同じです。窓の枠・ガラス・アイコンは背景画像側にあり、ソースは透明な地に文字と部品だけを描きます。背景画像より上に置いてください。見出しも描くので、見出しレイヤーは要りません
 - 窓の見出しが CHOOSING / NOW PLAYING / RESULT / NEW RECORD!、DJ CLASS / CLASS UP! に切り替わります。NEW RECORD! と CLASS UP! は、オレンジ色で光ります
@@ -242,7 +244,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 
 ## Windows 95/98・XP・Vista 風の配信レイアウト（`theme=win9x` / `winxp` / `winvista`）
 
-楽曲情報と DJ CLASS のパネル（横・縦の 4 つ）は、URL の `theme` を変えると、それぞれの Windows 風の配信レイアウトに合わせた見た目になります。**ソースの大きさと位置は [Aero ガラス版](#aero-ガラス版の配信レイアウトthemeaero)の表と同じ**で、変えるのは URL と背景画像だけです。
+楽曲情報と DJ CLASS のパネル（横・縦の 4 つ）と[セッションの累計のパネル](#累計のパネルsessionhtml)は、URL の `theme` を変えると、それぞれの Windows 風の配信レイアウトに合わせた見た目になります。**ソースの大きさと位置は [Aero ガラス版](#aero-ガラス版の配信レイアウトthemeaero)の表と同じ**で、変えるのは URL と背景画像だけです。
 
 | `theme` | 見た目 | URL の例（楽曲情報） |
 | --- | --- | --- |
@@ -435,6 +437,28 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 - 更新されるのは、リザルト画面に入って数秒後（プレイ記録が保存されるとき）です。ブリッジの画面にも `セッションの累計:` の行が出ます
 - `--no-ocr` と `--no-record` では OCR を使わないので、累計も取れません
 
+### 累計のパネル（`session.html`）
+
+叩いたノート数（NOTES）・累計の RATE・12 段階の判定の割合を 1 枚で表示します。見出しにはプレイ数が出ます（`SESSION - 41 PLAYS`）。
+
+- OBS: ブラウザソース URL `http://127.0.0.1:30250/session`、幅 440・高さ 216
+- 大きさは [DJ CLASS パネル](#dj-classdjclasshtml)と同じです。枠は背景画像側にあり、このパネルには描かれません
+- Aero ガラス版と Windows 95/98・XP・Vista 風の横画面では、チャットの枠を縮めて DJ CLASS の上に累計の枠を足した背景画像（ファイル名の末尾が `_session`）を使います。位置は X1449・Y626 です。チャットのソースは、位置（X1456・Y339）と幅 440 はそのままで、高さを 496 から 270 に変えてください
+- 枠の無い背景画像では、DJ CLASS と同じ位置（既定の見た目は X1456・Y840、`theme` をつけたときは X1449・Y852）に置いて、OBS の表示・非表示で切り替えられます
+- 1 プレイも終えていないときは NOTES が 0、RATE と判定は「—」です。OCR が使えないときは、すべて「—」になります
+
+| パラメータ | 内容 |
+| --- | --- |
+| `judge=count` | 判定ごとの割合（%）の代わりに、数を表示 |
+| `palette=pop` / `lime` / `pink` / `cyan` | 配色（レイアウトの palette と同じものを指定。既定 `pop`） |
+| `accent=C5F04A` | アクセント色を直接指定（`#` なし） |
+| `colors=0` | 判定を色分けしない |
+| `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする（幅 454・高さ 216） |
+| `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする（幅 454・高さ 216） |
+| `debug=1` | 値が無い理由と、読み取れなかったプレイの数を表示 |
+
+判定の色はゲームの JUDGEMENT DETAILS に合わせてあり、`colors.css` で変えられます。
+
 ## NEW RECORD のスクリーンショット
 
 自己ベストを更新したプレイ（[NEW RECORD の判定](#new-record-の判定)に当てはまるか、画面に NEW RECORD の表示が出ているとき）では、リザルト画面を `screenshots/`（ブリッジと同じフォルダ）に PNG で保存します。設定は要りません。
@@ -491,6 +515,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `/panel-vertical` | 縦画面レイアウト用パネル |
 | `/djclass` | 今のボタン数の DJ CLASS |
 | `/djclass-vertical` | 今のボタン数の DJ CLASS（縦画面レイアウト用） |
+| `/session` | セッションの累計（ノート数・RATE・判定の割合） |
 | `/colors.css` | 色分けの設定（両方の HTML が読み込む） |
 | `/themes.css` | Windows 風の配信レイアウト用の見た目（パネルの HTML が読み込む） |
 | `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト・DJ CLASS・セッションの累計） |

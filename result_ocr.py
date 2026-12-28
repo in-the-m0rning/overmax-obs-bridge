@@ -49,6 +49,15 @@ ROI = {
 NEW_RECORD_BAND = (760, 852, 1160, 892)
 NEW_RECORD_RATIO = 0.78  # 帯の中のオレンジ画素の割合（リザルト画面では約 0.86、それ以外はほぼ 0）
 
+# 判定欄（JUDGEMENT DETAILS）の数字の色（RGB。JUDGE_LABELS と同じ順）。数字は不透明なので、背景や値によらずこの色になる。
+# 判定欄は NEW RECORD の帯より遅れて表示されるので、出そろったかをこの色で見分ける（judge_panel_level_bgra）
+JUDGE_COLORS = [(255, 195, 0), (255, 190, 6), (253, 177, 21), (251, 160, 40), (250, 141, 61), (248, 121, 85),
+                (246, 101, 108), (244, 82, 129), (242, 67, 146), (241, 56, 159), (241, 56, 159), (187, 0, 0)]
+JUDGE_COLOR_TOL = 12     # この差までは同じ色とみなす
+JUDGE_COLOR_PIXELS = 4   # 1 行にこの数以上あれば表示されている（1 画素おきの実測: 1920x1080 で 18 以上、出ていなければ 0）
+JUDGE_LEVEL_MIN = 0.78   # これより暗い画面（リザルト画面を抜けるときの暗転）では、表示されていないとみなす
+JUDGE_LEVEL_FULL = 0.97  # これ以上なら暗転していないとみなす
+
 # リングの周りの数字（MAX 100% / MAX 1~90% / BREAK / BEST COMBO）は、判定数の割合で位置が変わる。
 # そこでこの範囲を文字検出して見出しを探し、見出しのすぐ上にある数字を読む
 RING_AREA = (465, 140, 1450, 640)
@@ -178,6 +187,19 @@ def find_game_rect(title: str = DEFAULT_WINDOW_TITLE) -> Optional[Tuple[int, int
     return pt.x, pt.y, rect.right, rect.bottom
 
 
+def game_is_foreground(title: str = DEFAULT_WINDOW_TITLE) -> bool:
+    """ゲームのウィンドウが前面（操作中）か。前面なら、他のウィンドウが重なって写り込むことはまず無い"""
+    try:
+        user32 = ctypes.windll.user32
+    except AttributeError:  # Windows 以外
+        return False
+    user32.FindWindowW.restype = ctypes.c_void_p
+    user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    hwnd = user32.FindWindowW(None, title)
+    return bool(hwnd) and hwnd == user32.GetForegroundWindow()
+
+
 def capture_game(title: str = DEFAULT_WINDOW_TITLE):
     """ゲーム画面を PIL.Image (RGB) で返す。ウィンドウが見つからなければプライマリモニター全体"""
     import mss
@@ -291,6 +313,35 @@ def band_is_new_record_bgra(width: int, height: int, bgra: bytes, step: int = 2)
             if r > 200 and 80 < g < 210 and b < 90:
                 hits += 1
     return total > 0 and hits / total >= NEW_RECORD_RATIO
+
+
+def judge_panel_level_bgra(width: int, height: int, bgra: bytes) -> float:
+    """grab_game の画素に、判定欄（JUDGEMENT DETAILS）の 12 行の数字がすべて写っているか。
+    写っていれば画面の明るさ（暗転していなければ 1.0。暗転の途中は 1 未満）、写っていなければ 0.0 を返す"""
+    sx, sy, stride = width / REF_W, height / REF_H, width * 4
+    step = 2 if height >= REF_H else 1  # 速さのため 1 画素おきに見る。小さい画面では数字が細く、色の混ざらない画素が少ないので全部見る
+
+    def pixels(i: int):
+        left, top, right, bottom = _judge_box(i)
+        x0, x1 = int(left * sx), min(int(right * sx), width)
+        for y in range(int(top * sy), min(int(bottom * sy), height), step):
+            row = bgra[y * stride + x0 * 4:y * stride + x1 * 4]
+            yield from zip(row[2::4 * step], row[1::4 * step], row[0::4 * step])  # (R, G, B)
+
+    # 1 行目（黄色）の数字の画素で一番多い明るさから、画面全体がどれだけ暗くなっているかを求める
+    r0, g0, _ = JUDGE_COLORS[0]
+    reds = Counter(r for r, g, b in pixels(0) if r >= r0 * JUDGE_LEVEL_MIN
+                   and b <= JUDGE_COLOR_TOL and abs(g - r * g0 / r0) <= JUDGE_COLOR_TOL)
+    if not reds:
+        return 0.0
+    level = reds.most_common(1)[0][0] / r0
+    for i, color in enumerate(JUDGE_COLORS):
+        cr, cg, cb = (c * level for c in color)
+        hits = sum(1 for r, g, b in pixels(i)
+                   if abs(r - cr) <= JUDGE_COLOR_TOL and abs(g - cg) <= JUDGE_COLOR_TOL and abs(b - cb) <= JUDGE_COLOR_TOL)
+        if hits < JUDGE_COLOR_PIXELS:
+            return 0.0
+    return 1.0 if level >= JUDGE_LEVEL_FULL else level
 
 
 def encode_png(width: int, height: int, bgra: bytes) -> bytes:

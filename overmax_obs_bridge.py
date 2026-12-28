@@ -1272,52 +1272,84 @@ class ResultShooter:
     """リザルト画面に入った直後から、ゲーム画面を INTERVAL 秒ごとに撮り続けるスレッド（1 プレイに 1 つ）。
 
     OCR は 1 回の読み取りに数秒かかるので、読み終わってから撮ると、すぐにリザルト画面を抜けたときに撮れない。
-    そこで撮るのは OCR と切り離して先に始め、保存に使う 1 枚は finish() で選ぶ:
-    NEW RECORD の帯が写っている最新の画面 → 無ければ、生の scene が Result のときに撮った最新の画面。
-    帯が写っているかで選ぶのは、抜ける直前（Overmax の認識が切り替わる前）の暗転途中の画面を避けるため"""
+    そこで撮るのは OCR と切り離して先に始め、撮った画面に点数（_score_shot）をつけて、点数の一番高い画面を残す
+    （同じ点数なら新しい方）: 判定欄（JUDGEMENT DETAILS）まで出そろった画面 → NEW RECORD の帯だけ写っている画面 → それ以外。
+    判定欄は帯より 2〜3 秒遅れて出るので、帯だけで選ぶと判定欄の無い画面になることがある。
+    抜ける直前（Overmax の認識が切り替わる前）の暗転途中の画面も、点数が低くなるので避けられる"""
 
     INTERVAL = 0.2
-    MAX_WAIT = 15.0  # PlayRecorder.MAX_WAIT より長く。これを過ぎたら撮るのをやめる（それまでに撮れた画面は使う）
+    MAX_WAIT = 60.0  # これを過ぎたら撮るのをやめる（それまでに撮れた画面は使う）。報酬の画面が重なっている時間も待てるよう長くする
+    FULL_SCORE = 2.0  # 判定欄まで出そろっていて、暗転もしていない画面の点数
+    FULL_SHOTS = 5    # FULL_SCORE の画面がこの枚数撮れたら、撮るのをやめてよい（出た直後は表示の演出の途中かもしれないので）
 
     def __init__(self, state: BridgeState, seq: int, window_title: str) -> None:
         self.state, self.seq, self.window_title = state, seq, window_title
         self._done = threading.Event()
+        self._settled = threading.Event()  # FULL_SCORE の画面が FULL_SHOTS 枚撮れたか、撮るのをやめた
         self._thread = threading.Thread(target=self._run, daemon=True)
-        self._shot: Optional[Tuple[int, int, bytes]] = None       # 最新の画面
-        self._band_shot: Optional[Tuple[int, int, bytes]] = None  # NEW RECORD の帯が写っている最新の画面
+        self._shot: Optional[Tuple[int, int, bytes]] = None
+        self._score = 0.0  # _shot の点数
         self._error = ""
 
     def start(self) -> "ResultShooter":
         self._thread.start()
         return self
 
+    @staticmethod
+    def _score_shot(img: Tuple[int, int, bytes]) -> float:
+        """判定欄が出そろっていれば 1 + 画面の明るさ（暗転していなければ FULL_SCORE）、NEW RECORD の帯だけなら 1、
+        どちらも写っていなければ 0"""
+        assert result_ocr is not None
+        level = result_ocr.judge_panel_level_bgra(*img)
+        if level > 0:
+            return 1.0 + level
+        return 1.0 if result_ocr.band_is_new_record_bgra(*img) else 0.0
+
     def _run(self) -> None:
+        try:
+            self._shoot()
+        finally:
+            self._settled.set()
+
+    def _shoot(self) -> None:
         assert result_ocr is not None  # result_ocr が無いときは撮らない（main で shot_dir を None にしている）
-        started = time.time()
+        started, full = time.time(), 0
         while not self._done.is_set() and time.time() - started < self.MAX_WAIT:
             snap = self.state.record_snapshot()
             if snap["seq"] != self.seq or not snap["in_result"]:
                 return  # リザルト画面を抜けた。それまでに撮れた画面を使う
-            # display_scene は認識が途切れてもリザルトのままなので、暗転などを撮らないよう生の値で確かめる
-            if snap["scene"].startswith("Result"):
+            # Overmax の認識は、リザルト画面が出ていてもよく Unknown に途切れる（判定欄が出る前に途切れ、そのまま戻らないこともある）。
+            # その間も撮るが、ゲームが前面でないときは他のウィンドウが写り込むので撮らない
+            if snap["scene"].startswith("Result") or result_ocr.game_is_foreground(self.window_title):
                 try:
                     img = result_ocr.grab_game(self.window_title)
+                    score = self._score_shot(img)
                 except Exception as e:  # noqa: BLE001
                     self._error = f"撮影に失敗しました: {e!r}"
                 else:
-                    if self.state.record_snapshot()["scene"].startswith("Result"):  # 撮っている間に切り替わっていない
-                        self._shot = img
-                        if result_ocr.band_is_new_record_bgra(*img):
-                            self._band_shot = img
+                    # 帯も判定欄も写っていない画面は、暗転などを残さないよう、撮った後も生の scene が Result のときだけ使う
+                    if score >= self._score and (
+                            score > 0 or self.state.record_snapshot()["scene"].startswith("Result")):
+                        self._shot, self._score = img, score
+                        if score >= self.FULL_SCORE:
+                            full += 1
+                            if full >= self.FULL_SHOTS:
+                                self._settled.set()
             self._done.wait(self.INTERVAL)
 
-    def finish(self) -> Tuple[Optional[Tuple[int, int, bytes]], str]:
-        """撮るのをやめ、保存に使う画面を返す。戻り値は (result_ocr.grab_game の画像, 撮れなかった理由)"""
+    def stop(self) -> None:
+        """撮るのをやめる"""
         self._done.set()
+
+    def finish(self) -> Tuple[Optional[Tuple[int, int, bytes]], str]:
+        """保存に使う画面を返し、撮るのをやめる。戻り値は (result_ocr.grab_game の画像, 撮れなかった理由)。
+        判定欄まで出そろった画面がまだ撮れていなければ（報酬の画面が重なっているなど）、撮れるか、リザルト画面を抜けるか、
+        MAX_WAIT を過ぎるまで待つ"""
+        self._settled.wait(self.MAX_WAIT)
+        self.stop()
         self._thread.join(2.0)
-        shot = self._band_shot or self._shot
-        if shot is not None:
-            return shot, ""
+        if self._shot is not None:
+            return self._shot, ""
         return None, self._error or "リザルト画面を認識している間に撮れませんでした"
 
 
@@ -1357,16 +1389,20 @@ class PlayRecorder:
                 continue
             snap = self.state.record_snapshot()
             seen = snap["seq"]
+            # スクリーンショットは OCR を待たずにすぐ撮り始める（保存するのは NEW RECORD と決まったときだけ）
+            shooter = ResultShooter(self.state, seen, self.window_title).start() if self.shot_dir is not None else None
             try:
-                self._record_play(seen, snap["entered_ms"], stop)
+                self._record_play(seen, snap["entered_ms"], shooter, stop)
             except Exception as e:  # noqa: BLE001 - 記録の失敗でブリッジ本体を止めない
                 log(f"プレイ記録の保存中にエラーが起きました: {e!r}")
                 self.state.end_result_hold(seen)
+            finally:
+                if shooter is not None:
+                    shooter.stop()
 
-    def _record_play(self, seq: int, entered_ms: int, stop: threading.Event) -> None:
+    def _record_play(self, seq: int, entered_ms: int, shooter: Optional[ResultShooter],
+                     stop: threading.Event) -> None:
         started = time.time()
-        # スクリーンショットは OCR を待たずにすぐ撮り始める（保存するのは NEW RECORD と決まったときだけ）
-        shooter = ResultShooter(self.state, seq, self.window_title).start() if self.shot_dir is not None else None
         last_snap: Optional[Dict[str, Any]] = None
         last_img = None
         last_status = ""
@@ -1440,13 +1476,9 @@ class PlayRecorder:
             stop.wait(self.INTERVAL)
         ocr_note = f"OCR {reads} 回・{time.time() - started:.1f} 秒" if self.reader is not None else ""
 
-        # 読み取りが済んだ（＝カウントアップ演出が終わった）か、リザルト画面を抜けたので撮るのをやめ、保存に使う画面を選ぶ
-        shot, shot_error = None, ""
-        if shooter is not None:
-            shot, shot_error = shooter.finish()
-            snap = self.state.record_snapshot()  # 撮っている間に届いた結果（is_pb など）も使う
-            if snap["seq"] == seq and snap["in_result"]:
-                last_snap = snap
+        snap = self.state.record_snapshot()  # 読み取っている間に届いた結果（is_pb など）も使う
+        if snap["seq"] == seq and snap["in_result"]:
+            last_snap = snap
 
         # 読み取りが済んだあとで Overmax の結果がまだ届いていなければ、少しだけ待つ
         if confirmed or candidate:
@@ -1487,7 +1519,9 @@ class PlayRecorder:
             path = self.writer.append(row)
             if path is not None:
                 self._log_saved(row, path, saved_img, ocr_note)
-        if self.shot_dir is not None and row["is_new_record"]:
+        # 判定欄が出るまで待つことがあるので、プレイ記録の保存とスコアの表示を済ませてから最後に行う
+        if shooter is not None and row["is_new_record"]:
+            shot, shot_error = shooter.finish()
             self._save_shot(shot, shot_error, row, entered_ms)
 
     def _save_shot(self, shot: Optional[Tuple[int, int, bytes]], why: str, row: Dict[str, Any],

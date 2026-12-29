@@ -73,9 +73,15 @@ def text_writer_loop(state: BridgeState, out_dir: Path, stop: threading.Event) -
     last_version = -1
     while not stop.is_set():
         snap = state.snapshot()
-        if snap["version"] != last_version or len(written) == 0:
+        if snap["version"] != last_version:
+            done = True
             for name, text in text_outputs(snap).items():
-                if written.get(name) != text and atomic_write(out_dir / name, text):
+                if written.get(name) == text:
+                    continue
+                if atomic_write(out_dir / name, text):
                     written[name] = text
-            last_version = snap["version"]
+                else:
+                    done = False
+            if done:  # 書けなかったファイル（OBS が開いているなど）があれば、状態が変わらなくても次の回に書き直す
+                last_version = snap["version"]
         stop.wait(0.2)

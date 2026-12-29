@@ -120,6 +120,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする |
 | `debug=1` | 未接続・未検出のときに状態を表示 |
+| `poll=400` | ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 
 ## 縦画面レイアウト用パネル（`panel_vertical.html`）
 
@@ -234,6 +235,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする |
 | `debug=1` | 未設定・未取得のときに状態を表示 |
+| `poll=400` | ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 
 ## Aero ガラス版の配信レイアウト（`theme=aero`）
 
@@ -286,8 +288,9 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `dlc=0` | 収録DLC を隠す（`compact=1` のときは常に隠れる） |
 | `colors=0` | ボタン数・収録DLC を色分けしない（難易度の色分けは残る） |
 | `result=0` | リザルト画面での結果表示をしない |
-| `scenes=Freestyle,Gameplay` | 指定したシーンのときだけ表示 |
+| `scenes=Freestyle,Gameplay` | 指定したシーンのときだけ表示（シーン名は `/state.json` の `display_scene`。画面認識が一瞬途切れても消えません） |
 | `debug=1` | 未接続・未検出のときに状態メッセージを表示 |
+| `poll=400` | ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 
 サイズや文字の色は `overlay.html` 先頭の `:root` の変数で、ボタン数・難易度・収録DLC の色は `colors.css` で変更できます。収録DLC のバッジはパネルと同じく、ゲームの選曲画面に合わせた見た目です。
 
@@ -376,8 +379,8 @@ DJ POWER は Overmax から届かず、カウントアップ演出が終わっ�
 | `total_notes` | 判定の合計 | 計算 |
 | `best_combo` | BEST COMBO | OCR |
 | `is_max_combo` | MAX COMBO（BREAK 0）なら 1 | Overmax / 判定から |
-| `is_new_record` | NEW RECORD なら 1 | Overmax・画面の NEW RECORD 表示・プレイ前ベストとの比較のどれか |
-| `prev_best_rate` `rate_gain` | プレイ前の自己ベストと、今回との差 | 選曲画面で読んだ自己ベスト |
+| `is_new_record` | NEW RECORD なら 1 | Overmax・画面の NEW RECORD 表示・プレイ前ベストとの比較のどれか（RATE 80% 未満では、比較は使わない） |
+| `prev_best_rate` `rate_gain` | プレイ前の自己ベストと、今回との差 | 選曲画面で読んだ自己ベスト（未プレイの譜面と、80% 未満の記録しか無い譜面は 0.00） |
 | `dj_power` | DJ POWER | OCR |
 | `dj_class_point` | DJ CLASS のポイント | OCR |
 | `speed` | SPEED（エフェクター） | OCR |
@@ -475,6 +478,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする（幅 454・高さ 216） |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする（幅 454・高さ 216） |
 | `debug=1` | 値が無い理由と、読み取れなかったプレイの数を表示 |
+| `poll=400` | ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 
 判定の色は、ゲームのリザルト画面のリングと、その周りに出る数字の色に合わせてあり、`colors.css` で変えられます。
 
@@ -507,6 +511,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `--overmax-port N` | Overmax の IPC ポートを直接指定 |
 | `--port N` | ブリッジの待ち受けポート（既定 30250） |
 | `--text-dir DIR` | テキスト・画像の出力先（既定 `obs_text`） |
+| `--html PATH` | `http://127.0.0.1:30250/` で配信する HTML（既定 `overlay.html`） |
 | `--no-text` | テキスト・画像ファイルを出力しない |
 | `--no-jacket-download` | ジャケットをネットから取得しない |
 | `--jacket-url URL` | ジャケットの取得元（`{song_id}` が曲 ID に置き換わる） |

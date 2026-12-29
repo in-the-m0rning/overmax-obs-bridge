@@ -61,7 +61,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - `play_verified` は選曲画面でも届くので、リザルト画面のものだけを結果として扱う。`song_detected`/`context_updated` の rate もリザルト画面では結果として記録する（`play_verified` が来なくても RESULT を出すため）
 - RATE は `_record_result_locked` の最初で小数第 2 位に丸めてから比べる。Overmax の RATE は 32 ビットの小数（99.33 なら 99.33000183…）で届き、丸めないと自己ベストと同じ RATE でも更新したことになる
 - NEW RECORD は次のどれかで成立する（`record_result`）: Overmax の `is_pb`、`baseline` より高い rate、同じリザルト画面で一度成立済み。更新したら `song.best_rate` も書き換える。判定理由はコンソールに出る
-- Overmax は RATE 80% 未満（`MIN_VALID_RATE`）のリザルトを無効として扱い、リザルト画面で曲や rate を送らない（画面の切り替わりだけ届く）。そのため HTML 側は、譜面一致の結果が無くてもリザルト画面にいる間は RESULT を出す（`resultNoData`。panel は RATE 欄を「—」、overlay は「RESULT —」）。NEW RECORD の判定はできない（選曲画面の自己ベストも 0% で届くので、OCR で RATE が分かっても比べられない）
+- Overmax は RATE 80% 未満（`MIN_VALID_RATE`）のリザルトを無効として扱い、リザルト画面で曲や rate を送らない（画面の切り替わりだけ届く）。そのため HTML 側は、譜面一致の結果が無くてもリザルト画面にいる間は RESULT を出す（`resultNoData`。panel は RATE 欄を「—」、overlay は「RESULT —」）。NEW RECORD の判定はできない（選曲画面の自己ベストも 0% で届くので、OCR で RATE が分かっても比べられない。CSV の `is_new_record` も、80% 未満では画面の NEW RECORD の帯だけで決める）
 - 80% 以上でも、認識が途切れて結果が届かないことがある（実ログで 42 プレイ中 2 回）。そのときは `PlayRecorder._show_ocr_result` が OCR の値を `record_ocr_result` で `result` に入れる。Overmax の結果が届いていれば何もせず、後から届けばそちらで上書きする。`result` がどちらのものかは `record_snapshot()` の `overmax_result` で分かる
 
 ### プレイ記録と DJ CLASS

@@ -20,6 +20,7 @@
     align=right       右寄せ（画面右側に置く場合。ジャケットも右側になります）
     scenes=Freestyle,Gameplay   指定したシーンのときだけ表示（既定: 常に表示）
     debug=1           未接続・未検出のときも状態メッセージを表示
+    poll=400          ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150）
 
   サイズや文字の色は下の :root の変数を書き換えてください（保存後、OBS でソースを右クリック→「更新」）。
   ボタン数・難易度・収録DLC の色は colors.css で変更できます（panel.html と共通）。
@@ -259,7 +260,8 @@
 
   function render(st) {
     const s = st.song;
-    const sceneOk = !opt.scenes.length || opt.scenes.includes(st.scene);
+    // 画面認識が一瞬 Unknown になっても消えないよう、最後に認識した画面（display_scene）でも判断する
+    const sceneOk = !opt.scenes.length || opt.scenes.includes(st.scene) || opt.scenes.includes(st.display_scene);
     if (!st.connected) setStatus("Overmax 未接続（IPC がオフ、または Overmax が起動していません）");
     else if (!s) setStatus("楽曲を検出待ち…（選曲画面で曲を選んでください）");
     else setStatus("");

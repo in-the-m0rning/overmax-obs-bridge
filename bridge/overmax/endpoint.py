@@ -43,13 +43,11 @@ def resolve_endpoint(args: argparse.Namespace) -> Tuple[str, int, str]:
     for path in endpoint_candidates(args.overmax_dir):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            host, port = data["host"], int(data["port"])
+            if isinstance(host, str) and host and port > 0:
+                found.append((path.stat().st_mtime, host, port, str(path)))
+        except (OSError, ValueError, TypeError, KeyError):  # 読めない・JSON でない・中身の形が違うファイルは使わない
             continue
-        if data.get("host") and data.get("port"):
-            try:
-                found.append((path.stat().st_mtime, data["host"], int(data["port"]), str(path)))
-            except OSError:
-                pass
     if found:
         found.sort(reverse=True)  # 一番新しく書かれたファイルを採用
         _, host, port, src = found[0]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
@@ -25,6 +26,11 @@ class BridgeServer(ThreadingHTTPServer):
 
     allow_reuse_address = os.name != "nt"
     daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        """OBS がソースを更新・終了して、応答の途中で接続を切るのは異常ではないので、エラーを出さない（既定では長いエラーがコンソールに出る）"""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
 
 def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketStore):

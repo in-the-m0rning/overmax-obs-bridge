@@ -19,7 +19,8 @@ from .writer import PlayRecordWriter
 
 
 # これ未満の RATE は、Overmax がリザルトを無効として扱い、選曲画面の自己ベストも 0% として届ける（実ログで確認）。
-# 自己ベストと比べられず、表示しても選曲画面に戻ると消えるので、OCR で読めても表示には使わない（README の「80% 未満」）
+# 自己ベストと比べられず、表示しても選曲画面に戻ると消えるので、OCR で読めても表示には使わない（README の「80% 未満」）。
+# プレイ記録の NEW RECORD も、自己ベストとの比較では決めず、画面の NEW RECORD の帯だけで決める
 MIN_VALID_RATE = 80.0
 
 
@@ -296,7 +297,7 @@ class PlayRecorder:
             "is_max_combo": bool(result.get("is_max_combo")) or bool(rec and judge.get("break") == 0),
             "is_new_record": bool(result.get("is_pb")) or bool(rec and rec["new_record_band"])
                              or bool(prev_best is not None and isinstance(rate, (int, float))
-                                     and rate > prev_best + 1e-6),
+                                     and rate >= MIN_VALID_RATE and rate > prev_best + 1e-6),
             "prev_best_rate": f"{prev_best:.2f}" if prev_best is not None else None,
             "rate_gain": f"{gain:.2f}" if gain is not None else None,
             "dj_power": rec["dj_power"] if rec else None,

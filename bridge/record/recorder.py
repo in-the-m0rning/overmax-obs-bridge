@@ -1,0 +1,289 @@
+"""プレイ記録（リザルト画面を 1 プレイ 1 行で CSV に追記する）"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+
+from ..judge import JUDGE_COLUMNS
+from ..ocr.capture import capture_game, encode_png
+from ..ocr.layout import RING_AREA, STILL_BOXES, regions_unchanged
+from ..ocr.reader import reconcile, stable_key
+from ..state import RESULT_HOLD_LEFT, BridgeState, chart_key
+from ..util import atomic_write_bytes, fmt_rate, log
+from .shooter import ResultShooter
+from .writer import PlayRecordWriter
+
+
+def filename_part(text: str, limit: int = 80) -> str:
+    """ファイル名に使えない文字（\\ / : * ? " < > | と制御文字）を _ にして、長すぎる分を切る"""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", text).strip()[:limit].strip()
+
+
+def session_summary(ses: Dict[str, Any]) -> str:
+    """セッションの累計を 1 行で（コンソール用）"""
+    text = f"{ses['plays']} プレイ / {ses['hit_notes']:,} ノート（BREAK {ses['judge']['break']:,}）"
+    if ses["rate"] is not None:
+        text += f" / RATE {fmt_rate(ses['rate'])} / MAX 100% の割合 {fmt_rate(ses['judge_percent']['max_100'])}"
+    if ses["missed"]:
+        text += f" / 読み取れなかったプレイ {ses['missed']}"
+    return text
+
+
+class PlayRecorder:
+    """リザルト画面に入るたびに、画面を OCR して 1 プレイ分の記録を CSV に追記し、
+    NEW RECORD ならそのリザルト画面のスクリーンショットを保存するスレッド"""
+
+    FIRST_DELAY = 3   # リザルト画面に入ってから最初に撮るまでの待ち（秒）
+    INTERVAL = 0.5      # 撮り直しの間隔（カウントアップ演出が終わるのを待つため、数字が止まったと確かめられるまで撮る）
+    STILL_WAIT = 2.0    # 数字が止まるのをこの秒数まで待ってから OCR する。過ぎたら止まらなくても毎回読む（背景の演出などで画素が揺れ続けるとき）
+    MAX_WAIT = 12.0     # この時間で読み切れなければ諦める
+    FAILED_KEEP = 30    # 読み取りに失敗したときの画像を残す枚数
+
+    def __init__(self, state: BridgeState, writer: Optional[PlayRecordWriter], reader: Any,
+                 window_title: str, disabled_reason: str, failed_dir: Path,
+                 shot_dir: Optional[Path]) -> None:
+        self.state = state
+        self.writer = writer  # --no-record のときは None（スクリーンショットだけ撮る）
+        self.reader = reader  # ocr.reader.ResultReader。OCR を使わないときは None
+        self.window_title = window_title
+        self.disabled_reason = disabled_reason
+        self.failed_dir = failed_dir
+        self.shot_dir = shot_dir  # NEW RECORD のスクリーンショットの保存先。撮らないときは None
+
+    def run(self, stop: threading.Event) -> None:
+        if self.reader is not None:
+            try:
+                self.reader.warmup()
+            except Exception as e:  # noqa: BLE001
+                log(f"OCR を初期化できませんでした（{e}）。Overmax から取れる列だけ記録します")
+                self.reader, self.disabled_reason = None, f"init:{type(e).__name__}"
+        if self.reader is not None:
+            self.state.enable_session()
+        # DJ POWER を読めるときだけ、NEW RECORD のスコアを DJ POWER が分かるまで待たせる
+        seen = self.state.enable_result_hold() if self.reader is not None else self.state.record_snapshot()["seq"]
+        while not stop.is_set():
+            # リザルト画面に入ったらすぐ起きる（timeout は stop を見るためだけ）
+            if self.state.wait_result_seq(seen, 0.5) == seen:
+                continue
+            snap = self.state.record_snapshot()
+            seen = snap["seq"]
+            # スクリーンショットは OCR を待たずにすぐ撮り始める（保存するのは NEW RECORD と決まったときだけ）
+            shooter = ResultShooter(self.state, seen, self.window_title).start() if self.shot_dir is not None else None
+            try:
+                self._record_play(seen, snap["entered_ms"], shooter, stop)
+            except Exception as e:  # noqa: BLE001 - 記録の失敗でブリッジ本体を止めない
+                log(f"プレイ記録の保存中にエラーが起きました: {e!r}")
+                self.state.end_result_hold(seen)
+            finally:
+                if shooter is not None:
+                    shooter.stop()
+
+    def _record_play(self, seq: int, entered_ms: int, shooter: Optional[ResultShooter],
+                     stop: threading.Event) -> None:
+        started = time.time()
+        last_snap: Optional[Dict[str, Any]] = None
+        last_img = None
+        last_status = ""
+        candidate: Optional[Tuple[Dict[str, Any], str]] = None
+        candidate_key = None
+        confirmed: Optional[Tuple[Dict[str, Any], str]] = None
+        overmax_sig, overmax_since = None, 0.0
+        # OCR は 1 回に CPU を数秒使うので、結果の変わらない読み取りはしない（CPU 使用率がリザルト画面で跳ね上がっていた）:
+        # ・数字が止まる（前に撮った画面と STILL_BOXES の画素が同じになる）までは、カウントアップ演出の途中なので読まない
+        # ・前回の読み取りから、読んだ範囲の画素が変わっていなければ読み直さない。前回が検証に通っていれば、
+        #   同じ値を 2 回続けて読めたのと同じなので確定し、通っていなければ同じ失敗になるので画面が変わるまで待つ
+        prev_img = None
+        read_img, read_boxes, read_ok = None, [], False  # 最後に OCR した画面・読んだ範囲・検証に通ったか
+        reads = 0
+        stop.wait(self.FIRST_DELAY)
+        while not stop.is_set():
+            snap = self.state.record_snapshot()
+            if snap["seq"] != seq or not snap["in_result"]:
+                break  # リザルト画面を抜けた（次のプレイが始まった）
+            last_snap = snap
+            if self.reader is not None:
+                try:
+                    img = capture_game(self.window_title)
+                except Exception as e:  # noqa: BLE001
+                    last_status, candidate_key, read_img = f"failed:{type(e).__name__}:{e}", None, None
+                else:
+                    last_img = img
+                    if read_img is not None and regions_unchanged(read_img, img, read_boxes):
+                        if read_ok:
+                            confirmed = candidate
+                            break
+                        do_read = False
+                    else:
+                        still = prev_img is not None and regions_unchanged(
+                            prev_img, img, STILL_BOXES)
+                        do_read = still or time.time() - started >= self.STILL_WAIT
+                    prev_img = img
+                    if do_read:
+                        reads += 1
+                        read_img, read_boxes, read_ok = None, [], False
+                        try:
+                            reading = self.reader.read_result(img)
+                            ok, status, rec = reconcile(
+                                reading, (snap["result"] or {}).get("rate"))
+                            # 読めなかったときは、見出しを探す範囲（光の演出で隠れることがある）が変わっても読み直す
+                            read_img = img
+                            read_boxes = reading["read_boxes"] + ([] if ok else [RING_AREA])
+                        except Exception as e:  # noqa: BLE001
+                            ok, status, rec = False, f"failed:{type(e).__name__}:{e}", None
+                        last_status = status
+                        if ok and rec is not None:  # rec が None になるのは ok が False のときだけ
+                            read_ok = True
+                            key = stable_key(rec)
+                            if key == candidate_key:
+                                confirmed = (rec, status)
+                                break
+                            candidate, candidate_key = (rec, status), key
+                        else:
+                            candidate_key = None
+            else:
+                # OCR を使わないときは、Overmax の結果が出て 1 秒変わらなければ確定
+                r = snap["result"]
+                sig = None if not r else tuple(v for k, v in r.items() if k != "ts_ms")
+                if sig != overmax_sig:
+                    overmax_sig, overmax_since = sig, time.time()
+                elif sig is not None and time.time() - overmax_since >= 1.0:
+                    break
+            if time.time() - started > self.MAX_WAIT:
+                break
+            stop.wait(self.INTERVAL)
+        ocr_note = f"OCR {reads} 回・{time.time() - started:.1f} 秒" if self.reader is not None else ""
+
+        snap = self.state.record_snapshot()  # 読み取っている間に届いた結果（is_pb など）も使う
+        if snap["seq"] == seq and snap["in_result"]:
+            last_snap = snap
+
+        # 読み取りが済んだあとで Overmax の結果がまだ届いていなければ、少しだけ待つ
+        if confirmed or candidate:
+            for _ in range(10):
+                snap = self.state.record_snapshot()
+                if snap["seq"] != seq or not snap["in_result"] or snap["result"] or stop.is_set():
+                    break
+                stop.wait(0.3)
+            if snap["seq"] == seq and snap["in_result"]:
+                last_snap = snap
+
+        if confirmed:
+            rec, status = confirmed
+        elif candidate:  # 1 回だけ検証を通った（2 回続けて同じ値は確認できなかった）
+            rec, status = candidate[0], candidate[1] + ";single_read"
+        else:
+            rec = None
+            status = last_status or ("disabled" if self.reader is None else "failed:left_result_screen")
+        if self.reader is not None:  # 曲が分からなくても判定数は分かるので、楽曲情報の有無によらず累計に入れる
+            self.state.add_session_play(rec["judge"] if rec else None)
+
+        snap = last_snap or self.state.record_snapshot()
+        if not snap["song"]:
+            if self.writer is not None:
+                log("リザルト画面を認識しましたが楽曲情報が無いため、プレイ記録は保存しませんでした")
+            self.state.end_result_hold(seq)
+            return
+        saved_img = None
+        if rec is None and last_img is not None:
+            saved_img = self._save_failed(last_img)
+        row = self.build_row(snap, rec, status, entered_ms)
+        if row["is_new_record"] and row["dj_power"] is not None:
+            self.state.set_dj_power_from_result(
+                row["song_id"], row["mode"], row["diff"], row["level"], row["dj_power"])
+        # DJ POWER を読めなかったときも、スコアは出す。リザルト画面を抜けていれば、NEW RECORD の取り直し（DjClassFetcher）で
+        # V-Archive から取れることがあるので、少しだけ待つ
+        now_snap = self.state.record_snapshot()
+        left = now_snap["seq"] != seq or not now_snap["in_result"]
+        self.state.end_result_hold(seq, RESULT_HOLD_LEFT if left and row["dj_power"] is None else 0.0)
+        if self.writer is not None:
+            path = self.writer.append(row)
+            if path is not None:
+                self._log_saved(row, path, saved_img, ocr_note)
+        if self.reader is not None:
+            log(f"セッションの累計: {session_summary(self.state.session())}")
+        # 判定欄が出るまで待つことがあるので、プレイ記録の保存とスコアの表示を済ませてから最後に行う
+        if shooter is not None and row["is_new_record"]:
+            shot, shot_error = shooter.finish()
+            self._save_shot(shot, shot_error, row, entered_ms)
+
+    def _save_shot(self, shot: Optional[Tuple[int, int, bytes]], why: str, row: Dict[str, Any],
+                   entered_ms: int) -> None:
+        if shot is None:
+            log(f"NEW RECORD のリザルト画面は保存できませんでした（{why}）")
+            return
+        assert self.shot_dir is not None  # shot があるのは、shot_dir があるときだけ
+        stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime((entered_ms or time.time() * 1000) / 1000))
+        name = "_".join(str(v) for v in (stamp, filename_part(row["title"] or ""), row["mode"], row["diff"],
+                                         row["rate"]) if v)
+        path = self.shot_dir / f"{name}.png"
+        if atomic_write_bytes(path, encode_png(*shot)):
+            log(f"NEW RECORD のリザルト画面を保存しました: {path}")
+        else:
+            log(f"NEW RECORD のリザルト画面を保存できませんでした: {path}")
+
+    def _save_failed(self, img: Any) -> Optional[Path]:
+        try:
+            self.failed_dir.mkdir(parents=True, exist_ok=True)
+            p = self.failed_dir / f"{time.strftime('%Y%m%d_%H%M%S')}.png"
+            img.save(p)
+            for old in sorted(self.failed_dir.glob("*.png"))[:-self.FAILED_KEEP]:
+                old.unlink()
+            return p
+        except OSError:
+            return None
+
+    @staticmethod
+    def build_row(snap: Dict[str, Any], rec: Optional[Dict[str, Any]], status: str,
+                  entered_ms: int) -> Dict[str, Any]:
+        song = snap["song"] or {}
+        result = snap["result"] or {}
+        base = snap["baseline"]
+        prev_best: Optional[float] = None
+        if base and base.get("key") == chart_key(song) and base.get("best_known"):
+            prev_best = float(base.get("best_rate") or 0.0)  # 未プレイなら 0
+        rate = rec["rate"] if rec else result.get("rate")
+        gain = round(rate - prev_best, 2) if isinstance(rate, (int, float)) and prev_best is not None else None
+        judge = rec["judge"] if rec else {}
+        row: Dict[str, Any] = {
+            "played_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime((entered_ms or time.time() * 1000) / 1000)),
+            "song_id": song.get("song_id"), "title": song.get("title"), "composer": song.get("composer"),
+            "dlc_name": song.get("dlc_name"), "mode": song.get("mode"), "diff": song.get("diff"),
+            "level": song.get("level"), "floor_name": song.get("floor_name"),
+            "rate": f"{rate:.2f}" if isinstance(rate, (int, float)) else None,
+            "score": rec["score"] if rec else None,
+            "total_notes": rec["total_notes"] if rec else None,
+            "best_combo": rec["best_combo"] if rec else None,
+            "is_max_combo": bool(result.get("is_max_combo")) or bool(rec and judge.get("break") == 0),
+            "is_new_record": bool(result.get("is_pb")) or bool(rec and rec["new_record_band"])
+                             or bool(prev_best is not None and isinstance(rate, (int, float))
+                                     and rate > prev_best + 1e-6),
+            "prev_best_rate": f"{prev_best:.2f}" if prev_best is not None else None,
+            "rate_gain": f"{gain:.2f}" if gain is not None else None,
+            "dj_power": rec["dj_power"] if rec else None,
+            "dj_class_point": rec["dj_class_point"] if rec else None,
+            "speed": rec["speed"] if rec else None,
+            "ocr_status": status,
+        }
+        for name in JUDGE_COLUMNS:
+            row[name] = judge.get(name)
+        return row
+
+    def _log_saved(self, row: Dict[str, Any], path: Path, saved_img: Optional[Path], ocr_note: str = "") -> None:
+        parts = [f"プレイ記録: {row['title']} [{row['mode']} {row['diff']}]"]
+        if row["rate"] is not None:
+            parts.append(f"{row['rate']}%")
+        if row["score"] is not None:
+            parts.append(f"SCORE {row['score']}")
+        if row["break"] is not None:
+            parts.append(f"BREAK {row['break']}")
+        if row["dj_power"] is not None:
+            parts.append(f"DJ POWER {row['dj_power']}")
+        status = row["ocr_status"] + (f"、{ocr_note}" if ocr_note else "")  # OCR の回数と時間は確認用（CSV には入れない）
+        msg = " / ".join(parts) + (" NEW RECORD" if row["is_new_record"] else "") + f"（{status}）"
+        if saved_img is not None:
+            msg += f" 読み取り失敗時の画面: {saved_img}"
+        log(msg + f" → {path.name}")

@@ -1,4 +1,4 @@
 {
-  "include": ["*.py"],
+  "include": ["*.py", "bridge"],
   "typeCheckingMode": "basic"
 }

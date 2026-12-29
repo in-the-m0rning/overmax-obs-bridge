@@ -44,14 +44,7 @@ echo [4/4] Building exe...
 build\venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --console ^
   --name overmax_obs_bridge ^
   --distpath "%~dp0dist" --workpath "%~dp0build\pyinstaller" --specpath "%~dp0build" ^
-  --add-data "%~dp0overlay.html;." ^
-  --add-data "%~dp0panel.html;." ^
-  --add-data "%~dp0panel_vertical.html;." ^
-  --add-data "%~dp0djclass.html;." ^
-  --add-data "%~dp0djclass_vertical.html;." ^
-  --add-data "%~dp0session.html;." ^
-  --add-data "%~dp0colors.css;." ^
-  --add-data "%~dp0themes.css;." ^
+  --add-data "%~dp0web;web" ^
   --add-data "%~dp0song_titles.json;." ^
   %OCR_OPTS% ^
   "%~dp0overmax_obs_bridge.py" || goto :error

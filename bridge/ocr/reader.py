@@ -1,0 +1,306 @@
+"""
+リザルト画面の OCR（プレイ記録 CSV 用）
+
+capture_game で撮ったリザルト画面から、Overmax が教えてくれないスコア・各判定の数・
+BEST COMBO・DJ POWER などを読み取り、画面上の重複する値で検証します。任意機能です。
+
+必要なパッケージ（無くてもブリッジ本体は動き、Overmax から取れる列だけ記録します）:
+  py -3 -m pip install -r requirements-ocr.txt
+"""
+
+# 外部パッケージはすべて任意で、無い環境でも編集するので、エディター（Pylance）に import のエラーを出させない
+# pyright: reportMissingImports=false
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import threading
+from collections import Counter
+from typing import Any, Dict, List, Optional, Tuple
+
+from .layout import (JUDGE_LABELS, NEW_RECORD_BAND, NEW_RECORD_RATIO, REF_H, REF_W, RING_AREA, RING_DIGIT_SAT,
+                     RING_LABELS, RING_NUMBER_PAD, RING_NUMBER_TOP, ROI, judge_box)
+
+# JUDGE_LABELS と同じ順の、RATE の重み
+JUDGE_WEIGHTS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 1, 0]
+
+# 前処理の組み合わせ（拡大率, 方式）。複数の読み取り結果を多数決にして、暗い行の取りこぼしを減らす
+VARIANTS = ((4, "rgb"), (3, "rgb"), (4, "max_inv"))
+
+# OCR（onnxruntime）が使うスレッド数。RapidOCR の既定（-1）では全コアを使い、待ちの間もスピンして CPU を手放さないため、
+# リザルト画面で読むたびに CPU 使用率が 100% に張り付いていた（4 コアの計測で 1 回の読み取りに CPU 3.4 秒。1 スレッドなら 1.9 秒）。
+# 1 にすると推論は呼んだスレッドの上だけで動く
+OCR_THREADS = 1
+
+_ZERO_LIKE = "。oO〇○Ｏ"  # 0 が丸（。）などに誤認識されることがある
+_PERIOD_LIKE = "。．"
+
+
+def _norm_int(text: str) -> str:
+    text = "".join("0" if c in _ZERO_LIKE else c for c in text)
+    return re.sub(r"[^0-9]", "", text)
+
+
+def _norm_float(text: str) -> str:
+    text = "".join("." if c in _PERIOD_LIKE else ("0" if c in "oO〇○Ｏ" else c) for c in text)
+    return re.sub(r"[^0-9.]", "", text)
+
+
+# 項目の種類ごとに（正規化、形式の正規表現）。形式に合わない読み取りは票に数えない
+KINDS = {
+    "count": (_norm_int, re.compile(r"^\d{1,5}$")),
+    "score": (_norm_int, re.compile(r"^\d{1,7}$")),
+    "rate": (_norm_float, re.compile(r"^\d{1,3}\.\d{2}$")),
+    "dj_power": (_norm_float, re.compile(r"^\d{1,3}\.\d{1,4}$")),
+    "dj_class_point": (_norm_float, re.compile(r"^\d{3,5}\.\d{1,4}$")),
+    "speed": (_norm_float, re.compile(r"^\d{1,2}\.\d$")),
+}
+
+
+def available() -> Tuple[bool, str]:
+    """OCR に必要なパッケージがそろっているか。(使える, 足りないものの説明)"""
+    missing = []
+    for module, package in (("mss", "mss"), ("PIL", "Pillow"), ("numpy", "numpy"),
+                            ("rapidocr_onnxruntime", "rapidocr-onnxruntime")):
+        if importlib.util.find_spec(module) is None:
+            missing.append(package)
+    if missing:
+        return False, "未インストール: " + ", ".join(missing)
+    return True, ""
+
+
+class ResultReader:
+    def __init__(self) -> None:
+        self._engine = None
+        self._lock = threading.Lock()
+
+    def warmup(self) -> None:
+        """初回の読み取りが遅くならないよう、モデルを先に読み込んでおく"""
+        self._get_engine()
+
+    def _get_engine(self):
+        with self._lock:
+            if self._engine is None:
+                from rapidocr_onnxruntime import RapidOCR
+                try:
+                    self._engine = RapidOCR(intra_op_num_threads=OCR_THREADS, inter_op_num_threads=OCR_THREADS)
+                except TypeError:  # スレッド数を指定できない古い版
+                    self._engine = RapidOCR()
+            return self._engine
+
+    def _recognize(self, arr) -> str:
+        engine = self._get_engine()
+        with self._lock:
+            res, _ = engine(arr, use_det=False, use_cls=False, use_rec=True)
+        return res[0][0] if res else ""
+
+    def _read_field(self, im, box: Tuple[int, int, int, int], kind: str) -> Optional[str]:
+        """切り出した領域を数通りの前処理で読み、形式に合うものの多数決を返す。1 つも無ければ None"""
+        import numpy as np
+        from PIL import Image, ImageChops, ImageOps
+        normalize, pattern = KINDS[kind]
+        crop = im.crop(box)
+        votes: Counter = Counter()
+        order: List[str] = []
+        for i, (scale, mode) in enumerate(VARIANTS):
+            c = crop.resize((crop.width * scale, crop.height * scale),
+                            Image.LANCZOS)  # pyright: ignore[reportAttributeAccessIssue]（Pillow の型情報に無いだけ）
+            if mode == "max_inv":
+                r, g, b = c.split()
+                c = ImageChops.invert(ImageOps.autocontrast(
+                    ImageChops.lighter(ImageChops.lighter(r, g), b), cutoff=2)).convert("RGB")
+            c = ImageOps.expand(c, border=20, fill=(0, 0, 0))
+            text = normalize(self._recognize(np.array(c)))
+            if text and pattern.match(text):
+                votes[text] += 1
+                if text not in order:
+                    order.append(text)
+            # 残りの前処理の票がすべて 2 位に入っても 1 位が変わらないなら、残りは読まない
+            # （最初の 2 つが同じ値なら 3 つ目は結果を変えない。読み取りの 3 分の 1 が省ける）
+            ranked = sorted(votes.values(), reverse=True) + [0, 0]
+            if ranked[0] > ranked[1] + len(VARIANTS) - 1 - i:
+                break
+        if not votes:
+            return None
+        top = max(votes.values())
+        return next(t for t in order if votes[t] == top)  # 同数なら先に読めた方（最も素直な前処理）
+
+    def _find_ring_labels(self, im) -> Dict[str, Tuple[int, int, int, int]]:
+        """リングの周りの見出しを文字検出で探し、{キー: 見出しの枠（1920x1080 基準）} を返す"""
+        import numpy as np
+        x0, y0 = RING_AREA[0], RING_AREA[1]
+        engine = self._get_engine()
+        with self._lock:
+            res, _ = engine(np.array(im.crop(RING_AREA)), use_det=True, use_cls=False, use_rec=True)
+        found: Dict[str, Tuple[float, Tuple[int, int, int, int]]] = {}
+        for box, text, score in res or []:
+            t = re.sub(r"\s", "", str(text)).upper()
+            if "." in t or "．" in t:  # RATE（91.90% / 100.00% など）を見出しと取り違えない
+                continue
+            for key, pattern in RING_LABELS:
+                if pattern.search(t):
+                    xs, ys = [p[0] for p in box], [p[1] for p in box]
+                    rect = (int(min(xs)) + x0, int(min(ys)) + y0, int(max(xs)) + x0, int(max(ys)) + y0)
+                    if key not in found or float(score) > found[key][0]:
+                        found[key] = (float(score), rect)
+                    break
+        return {key: rect for key, (_, rect) in found.items()}
+
+    @staticmethod
+    def _number_above(im, label: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
+        """見出しのすぐ上にある数字の範囲。色のついた列（数字）があればそこに絞る"""
+        import numpy as np
+        left, top, right, _ = label
+        box = (left - RING_NUMBER_PAD, top - RING_NUMBER_TOP, right + RING_NUMBER_PAD, top - 1)
+        a = np.asarray(im.crop(box), dtype=np.int16)[:-4]  # 下端は見出しの帯の縁がかかるので除く
+        cols = np.where(((a.max(axis=2) - a.min(axis=2)) > RING_DIGIT_SAT).sum(axis=0) >= 3)[0]
+        if len(cols) == 0:
+            return box
+        return box[0] + int(cols.min()) - 10, box[1], box[0] + int(cols.max()) + 10, box[3]
+
+    @staticmethod
+    def _band_is_new_record(im) -> bool:
+        import numpy as np
+        a = np.asarray(im.crop(NEW_RECORD_BAND), dtype=np.int16)
+        r, g, b = a[..., 0], a[..., 1], a[..., 2]
+        orange = (r > 200) & (g > 80) & (g < 210) & (b < 90)
+        return float(orange.mean()) >= NEW_RECORD_RATIO
+
+    def read_result(self, im) -> Dict[str, Any]:
+        """リザルト画面の画像から数値を読む。読めなかった項目は None"""
+        from PIL import Image
+        if im.size != (REF_W, REF_H):
+            if abs(im.width / im.height - REF_W / REF_H) > 0.02:
+                raise ValueError(f"画面の縦横比が 16:9 ではありません（{im.width}x{im.height}）")
+            im = im.resize((REF_W, REF_H), Image.LANCZOS)  # pyright: ignore[reportAttributeAccessIssue]
+
+        def to_int(s: Optional[str]) -> Optional[int]:
+            return int(s) if s is not None else None
+
+        def to_float(s: Optional[str]) -> Optional[float]:
+            return float(s) if s is not None else None
+
+        boxes: List[Tuple[int, int, int, int]] = []  # 数字を読んだ範囲（1920x1080 基準）
+
+        def field(box: Tuple[int, int, int, int], kind: str) -> Optional[str]:
+            boxes.append(box)
+            return self._read_field(im, box, kind)
+
+        judge = [to_int(field(judge_box(i), "count")) for i in range(len(JUDGE_LABELS))]
+        labels = self._find_ring_labels(im)
+
+        def ring(key: str) -> Optional[int]:
+            # 見出しが見つからなければ None（決まった位置を読むと、別の見出しの数字を拾ってしまうことがある）
+            return to_int(field(self._number_above(im, labels[key]), "count")) if key in labels else None
+
+        best_combo = ring("best_combo")
+        if best_combo is None:
+            best_combo = to_int(field(ROI["best_combo"], "count"))
+        return {
+            "judge": judge,
+            "ring_max100": ring("ring_max100"),
+            "ring_max1_90": ring("ring_max1_90"),
+            "ring_break": ring("ring_break"),
+            "best_combo": best_combo,
+            "rate": to_float(field(ROI["rate"], "rate")),
+            "score": to_int(field(ROI["score"], "score")),
+            "dj_power": to_float(field(ROI["dj_power"], "dj_power")),
+            "dj_class_point": to_float(field(ROI["dj_class_point"], "dj_class_point")),
+            "speed": to_float(field(ROI["speed"], "speed")),
+            "new_record_band": self._band_is_new_record(im),
+            # regions_unchanged で、次に撮った画面の数字が変わっていないか（読み直す必要があるか）を確かめるのに使う
+            "read_boxes": boxes,
+        }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 検証
+# ─────────────────────────────────────────────────────────────────────────────
+
+def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
+              ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    """読み取り結果を画面上の重複する値で突き合わせる。戻り値は (採用できるか, 状態の説明, 確定した値)。
+
+    ・MAX 100% と BREAK は画面の 2 か所（左の判定欄とリングの周り）に出る。MAX 90%〜1% の合計は
+      リングの周りの「MAX 1~90%」と一致する。どれか 1 つだけ読めなかったときは、この関係から補う。
+      リングの周りの見出しが見つからなかった値は None で、突き合わせをしない。
+    ・Rate は判定の加重平均、SCORE は Rate×10000 の切り捨てで、どちらも判定の数から計算できる
+      （2 枚のスクリーンショットで確認）。食い違っても記録は残し、状態に warn を付ける
+      （ゲーム側の仕様差で誤って捨てないため）。
+    """
+    j: List[Optional[int]] = list(reading["judge"])
+    inferred: List[str] = []
+
+    def fail(reason: str):
+        return False, f"failed:{reason}", None
+
+    # MAX 100% / BREAK は 2 か所の読み取りを突き合わせる
+    for idx, other_key in ((0, "ring_max100"), (11, "ring_break")):
+        other = reading.get(other_key)
+        if j[idx] is None and other is not None:
+            j[idx] = other
+            inferred.append(JUDGE_LABELS[idx])
+        elif j[idx] is not None and other is not None and j[idx] != other:
+            return fail(f"{JUDGE_LABELS[idx]}_mismatch({j[idx]}!={other})")
+
+    # MAX 90%〜1% の合計は「MAX 1~90%」と一致する
+    mid = j[1:11]
+    c190 = reading.get("ring_max1_90")
+    unknown = [i for i, v in enumerate(mid) if v is None]
+    mid_sum = sum(v for v in mid if v is not None)
+    if c190 is not None:
+        if len(unknown) == 1:
+            value = c190 - mid_sum
+            if value < 0:
+                return fail("max_1_90_sum_mismatch")
+            j[1 + unknown[0]] = value
+            inferred.append(JUDGE_LABELS[1 + unknown[0]])
+        elif not unknown and mid_sum != c190:
+            return fail(f"max_1_90_sum_mismatch({mid_sum}!={c190})")
+
+    missing = [JUDGE_LABELS[i] for i, v in enumerate(j) if v is None]
+    if missing:
+        return fail("unreadable:" + "+".join(missing))
+    for name in ("rate", "score", "best_combo"):
+        if reading.get(name) is None:
+            return fail(f"unreadable:{name}")
+
+    counts = [v for v in j if v is not None]  # 上の missing の確認で、None が残っていないと分かっている
+    total = sum(counts)
+    rate, score, best_combo = reading["rate"], reading["score"], reading["best_combo"]
+    if total <= 0:
+        return fail("no_notes")
+    if not 0 <= rate <= 100:
+        return fail("rate_out_of_range")
+    if not 0 <= score <= 1_000_000:
+        return fail("score_out_of_range")
+    # BEST COMBO は判定の合計を超えることがある（実測: 判定 1226 件で 1386）ので、上限では検証しない
+
+    warnings: List[str] = []
+    weighted = sum(w * n for w, n in zip(JUDGE_WEIGHTS, counts))
+    if abs(weighted / total - rate) > 0.011:
+        warnings.append("rate_formula")
+    if abs(weighted * 10000 // total - score) > 1:
+        warnings.append("score_formula")
+    if overmax_rate is not None and abs(overmax_rate - rate) > 0.011:
+        warnings.append("overmax_rate_differs")
+
+    status = "warn:" + "+".join(warnings) if warnings else "ok"
+    if inferred:
+        status += ";inferred=" + "+".join(inferred)
+    record = {
+        "rate": rate, "score": score, "best_combo": best_combo, "total_notes": total,
+        "judge": dict(zip(JUDGE_LABELS, counts)),
+        "dj_power": reading.get("dj_power"),
+        "dj_class_point": reading.get("dj_class_point"),
+        "speed": reading.get("speed"),
+        "new_record_band": bool(reading.get("new_record_band")),
+    }
+    return True, status, record
+
+
+def stable_key(record: Dict[str, Any]) -> Tuple[Any, ...]:
+    """カウントアップ演出の途中でないか確かめるための比較キー"""
+    return (record["rate"], record["score"], record["best_combo"], tuple(record["judge"].values()),
+            record["dj_power"], record["dj_class_point"])

@@ -46,10 +46,23 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 1. Python 3.8〜3.12 が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller と OCR のパッケージ（約 300 MB）を `build\venv` にダウンロードするのでネット接続が必要）。Python 3.13 以降しか無い PC でもビルドはできますが、OCR の入っていない exe になります（最後に `OCR: NOT included` と表示されます）
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
-- `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html` / `colors.css` / `themes.css` / `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイルを置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
+- `web/` フォルダの HTML・CSS と `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイル（`panel.html` など。`web/` フォルダは作らずに直接）を置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
 - `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。Overmax の場所を書く設定ファイル `bridge.ini` も、最初に起動したときに exe と同じフォルダに作られます。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
 - [プレイ記録](#プレイ記録csv)用の OCR も exe に入っています（そのため exe は約 100 MB あります）。Python や追加パッケージを入れなくても、スコア・判定数・DJ POWER まで記録されます。起動時に `OCR 無効（この exe には OCR が入っていません）` と出るときは、OCR を入れられずにビルドされた exe なので、Python 3.8〜3.12 のある PC でビルドし直してください
 - ウイルス対策ソフトが PyInstaller 製の exe を誤検知することがあります。その場合は `start_bridge.bat` で Python から動かしてください
+
+## ファイルの構成
+
+| ファイル・フォルダ | 内容 |
+| --- | --- |
+| `start_bridge.bat` / `overmax_obs_bridge.py` | ブリッジの起動 |
+| `web/` | 配信する HTML・CSS（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html` / `colors.css` / `themes.css`） |
+| `song_titles.json` | [曲名の表記](#曲名の表記song_titlesjson)の対応表 |
+| `varchive.example.json` | [DJ CLASS](#dj-classdjclasshtml) の設定ファイルの見本 |
+| `bridge/` | ブリッジ本体のプログラム |
+| `build_exe.bat` / `requirements-ocr.txt` | [exe のビルド](#exe-で動かす) / [OCR](#ocr-の準備) の追加パッケージ |
+
+設定ファイル（`bridge.ini`・`varchive.json`）、`djclass_emblems/`・`jackets/`、出力されるファイルは、`start_bridge.bat` と同じフォルダに置かれます。このあとの説明に出てくる HTML・CSS は、すべて `web/` の中のファイルです。
 
 ## Overmax を一緒に起動する
 

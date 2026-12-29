@@ -1,0 +1,21 @@
+---
+paths:
+  - "bridge/record/**"
+  - "bridge/ocr/**"
+  - "bridge/state.py"
+---
+
+# プレイ記録（`bridge/record/` / `bridge/ocr/`）
+
+- `result_seq` は `set_scene` で、`display_scene` が Result 以外（Unknown を除く）から Result に変わったときだけ 1 増える。起動直後にすでにリザルト画面だった場合（プレイを見ていない）は数えず、リザルト中に認識が一瞬 Unknown になっても二重に数えない
+- `PlayRecorder` は `record_snapshot()`（`seq`・楽曲・結果・`baseline` をロック内でまとめて取る）で状態を読む。リザルトから選曲画面に戻ると `result` と `baseline` が消えるので、記録にはリザルト画面にいる間に取ったスナップショットを使う（`prev_best_rate` は `baseline` から）
+- カウントアップ演出の途中の値を拾わないよう、0.5 秒ごとに撮り、値が確定するまで続ける（最大 12 秒）。確定は、`reconcile` に通った読み取りのあとで、読んだ範囲（`read_result` の `read_boxes`）の画素が変わっていない（`regions_unchanged`）か、読み取りが 2 回続けて同じ（`stable_key`）とき。1 回しか通らなければ `ocr_status` に `;single_read`、読めなければ `failed:…` をつけ、そのときの画面を `ocr_failed/` に残す（最新 30 枚）
+- **OCR の CPU 使用量（壊しやすいところ）**: OCR は 1 回に CPU を 1〜2 秒使う。以前は onnxruntime が全コアを使い（RapidOCR の既定）、演出中も同じ画面も読み直していたため、リザルト画面で CPU 使用率が 100% に張り付いていた。そこで `OCR_THREADS`（1）でスレッドを絞り、読み取りの回数も減らしている: 前に撮った画面と `STILL_BOXES` の画素が同じになる（数字が止まる）までは読まない（`STILL_WAIT` 秒を過ぎたら止まらなくても読む）、読み取りに失敗した画面は読んだ範囲と `RING_AREA` の画素が変わるまで読み直さない。読み取り回数と時間は `プレイ記録:` のログに出る（CSV には入れない）
+- 読み取りの詳細（`ROI` の基準、リングの周りの数字の読み方、`reconcile` の突き合わせ）は `.claude/rules/result-ocr.md` にある（`bridge/ocr/` を扱うときに読み込まれる）
+- **NEW RECORD のスクリーンショット**: `PlayRecorder.run` は `wait_result_seq`（`set_scene` が `result_seq` を増やすと `_result_cond` で起きる）で待ち、起きたらすぐ `ResultShooter` のスレッドを起こす。OCR は 1 回に数秒かかり、読み終わってから撮るとすぐに抜けたときに撮れなかったため、撮影は OCR と切り離して検知直後から 0.2 秒ごとに撮り続ける。`build_row` の `is_new_record`（CSV と同じ判定）が立ったときだけ、CSV を書いたあとに `finish()` で画面を受け取り、`_save_shot` で PNG にして保存する。
+  - どの画面を使うかは `_score_shot` の点数で決める（同じ点数なら新しい方）: 判定欄（JUDGEMENT DETAILS）の 12 行が出そろった画面（`judge_panel_level_bgra`。暗転していないほど高い）→ NEW RECORD の帯だけ写っている画面（`band_is_new_record_bgra`）→ それ以外。判定欄は帯より 2〜3 秒遅れて出るので、帯だけで選ぶと判定欄の無い画面が残る。右側のパネル（PLAY POINT など）は判定欄と同時に出る
+  - Overmax の `scene` は、リザルト画面が出たままでも `Unknown` に途切れる（約 2 秒ごとの判定に 1 回失敗しただけで途切れる。実ログでは入って 3 秒前後で途切れることが多く、そのまま選曲画面まで戻らないこともあった）。生の `scene` が Result の間だけ撮っていたときは、判定欄が出る前の画面しか残らないことがあった（93 枚中 8 枚）。そのため `Unknown` の間も、ゲームが前面なら撮る（`game_is_foreground`。前面でないと他のウィンドウが写り込む）。ただし帯も判定欄も写っていない画面は、暗転などを残さないよう、生の `scene` が Result のときだけ使う（`display_scene` は途切れてもリザルトのままなので使えない）
+  - `finish()` は、判定欄まで出そろった画面が `FULL_SHOTS` 枚撮れるまで待つ（報酬の画面 GOT REWARDS が重なっていると、閉じるまで判定欄が見えない）。リザルト画面を抜けるか `MAX_WAIT` 秒で打ち切り、それまでで一番良い画面を使う。待っている間は `PlayRecorder` が止まるので、CSV の保存とスコアの保留の解除より後に呼ぶ
+  - 撮影は `ocr/capture.py` の `grab_game`（ctypes の GDI。mss と同じ BitBlt）、PNG 化は `encode_png`（zlib）で、OCR のパッケージが無くても `--no-ocr` でも動く。`--no-record` のときは `writer` が None で、OCR も使わずにスクリーンショットだけ撮る
+- **セッションの累計**: `_record_play` が OCR の結果（CSV に書くものと同じ `rec["judge"]`。読めなければ None）を `add_session_play` に渡し、`BridgeState` が起動してからの判定数を足していく。`snapshot()` の `session` と `obs_text/session_*.txt` に出る（表示用のパネルは `session.html`）。累計は CSV の行の合計と常に一致するようにする（1 プレイに 1 回だけ、曲が分からないときに CSV に書かずに戻る分岐より前で呼ぶ。曲が分からないプレイだけは CSV に無い）。RATE は曲ごとの平均ではなく判定数の加重平均（`JUDGE_WEIGHTS`）で、`floor_percent` で切り捨てる（実際の記録 105 件で、ゲームの RATE と一致することを確認）。OCR の準備ができていないと `enabled` は false
+- `bridge/ocr/` は標準ライブラリだけで import できるようにしておく（外部パッケージは関数の中で import し、そろっているかは `available()` が `importlib.util.find_spec` で確かめる）。`app.py` などがトップレベルで `bridge/ocr/` を import しているので、外部パッケージをトップレベルで import すると、パッケージが無い環境でブリッジ自体が起動しなくなる

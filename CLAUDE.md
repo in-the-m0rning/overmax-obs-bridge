@@ -74,6 +74,7 @@ song_titles.json        曲名の対応表（ユーザーが編集するので�
 - **楽曲情報**: SSE の context（`song_id`/`mode`/`diff`/`rate` など）に RPC `get_song_info` の結果（曲名・作曲者・dlc・`patterns[]` の level と `floor_name`）を `build_song` で合わせる（情報から決まる項目は `_info_fields`）。RPC 結果は song_id ごとにキャッシュ。Overmax は RPC エラーを HTTP 500 + JSON で返す
   - SSE のスレッドでは RPC を呼ばない（Overmax の応答待ちで画面の切り替わりの処理まで止まり、失敗した曲はパック・作曲者・レベルが次のイベントまで空のままだった）。キャッシュに無ければ空の項目で表示し、`info_loop` が取れた時点で `BridgeState.update_song` で埋める（譜面 `(song_id, mode, diff)` が変わっていれば何もしない）
   - 曲の組み立てから `set_song` までと、`info_loop` のキャッシュ登録から反映までは `_song_lock` で順番に行う（組み立てた直後に反映され、そのあと空の曲で上書きされるのを防ぐ）。ロックの順は `_song_lock` → `BridgeState._lock`
+- **二重起動の防止**: HTTP サーバーは `BridgeServer`（`bridge/output/server.py`）を使う。`ThreadingHTTPServer` のままだと `SO_REUSEADDR` が有効で、Windows では使用中のポートも開けてしまい、2 つのブリッジが動いてプレイ記録が二重に書かれる。2 つ目は `main()` でポートを開けずに終了コード 1 で終わる（Overmax の起動や各スレッドの開始より前）
 - **譜面の同一性**は `(song_id, mode, diff)`（`chart_key`）。別の譜面に移るとリザルトを消す
 - **ログ**は `log()`（print）。出力をファイルやパイプにリダイレクトすると cp932 になり、⚙ などで `UnicodeEncodeError` が出てログを出したスレッドごと止まる（Overmax に再接続しなくなった）ので、`main()` の最初の `make_output_safe()` で表せない文字を `?` にしている。exe は環境変数 `PYTHONUTF8` を無視するので、exe で確かめるときも cp932 になる
 

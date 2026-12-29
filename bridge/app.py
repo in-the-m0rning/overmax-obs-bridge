@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 import time
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from .cli import build_parser
@@ -12,7 +11,7 @@ from .config import BRIDGE_CONFIG_NAME, VARCHIVE_CONFIG_NAME, clean_overmax_dir,
 from .ocr.ocr_test import run_ocr_test
 from .ocr.reader import ResultReader, available as ocr_available
 from .output.jacket import JacketStore, jacket_file_loop
-from .output.server import make_handler
+from .output.server import BridgeServer, make_handler
 from .output.text import text_writer_loop
 from .overmax.client import EventLog, OvermaxClient
 from .overmax.launcher import OVERMAX_START_WAIT, start_overmax_if_needed
@@ -47,12 +46,12 @@ def main() -> int:
                           online=not args.no_jacket_download)
 
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", args.port),
-                                    make_handler(state, Path(args.html) if args.html else None, jackets))
+        httpd = BridgeServer(("127.0.0.1", args.port),
+                             make_handler(state, Path(args.html) if args.html else None, jackets))
     except OSError as e:
-        log(f"ポート {args.port} を開けません: {e}  （--port で別の番号を指定してください）")
+        log(f"ポート {args.port} を開けません: {e}")
+        log("  → ブリッジがもう起動していないか確認してください。ほかのソフトが使っているときは、--port で別の番号を指定してください")
         return 1
-    httpd.daemon_threads = True
 
     client = OvermaxClient(args, state)
     # 他のスレッドを動かす前に起動する（launch_overmax が DLL の検索先を一時的に変えるため）。

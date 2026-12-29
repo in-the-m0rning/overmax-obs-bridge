@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from http.server import BaseHTTPRequestHandler
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
 
@@ -13,6 +14,17 @@ from ..state import BridgeState
 from .jacket import JacketStore, image_type
 
 EMBLEM_DIR_NAME = "djclass_emblems"      # エンブレム画像を置くフォルダ（SCRIPT_DIR の下。ゲームの画像なので同梱しない）
+
+
+class BridgeServer(ThreadingHTTPServer):
+    """二重に起動したとき、2 つ目がポートを開けずに終わるようにした HTTP サーバー。
+
+    http.server は SO_REUSEADDR を有効にする。Windows の SO_REUSEADDR は、他のプロセスが使っているポートも開けてしまうので、
+    2 つのブリッジが動き続けて、プレイ記録などを両方が書いてしまう。Windows では無効にする（無効でも、終了した直後に起動し直せる）。
+    Linux などでは、終了した直後に開けなくなるのを防ぐために必要で、使用中のポートは開けないので有効のままにする"""
+
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
 
 
 def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketStore):

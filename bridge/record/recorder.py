@@ -283,6 +283,16 @@ class PlayRecorder:
         if base and base.get("key") == chart_key(song) and base.get("best_known"):
             prev_best = float(base.get("best_rate") or 0.0)  # 未プレイなら 0
         rate = rec["rate"] if rec else result.get("rate")
+        is_new = (bool(result.get("is_pb")) or bool(rec and rec["new_record_band"])
+                  or bool(prev_best is not None and isinstance(rate, (int, float))
+                          and rate >= MIN_VALID_RATE and rate > prev_best + 1e-6))
+        # Overmax の自己ベストが 0% のときは、未プレイか、80% 未満の記録しか無いかを区別できない。
+        # 更新していれば画面の差（▲）から計算した値を使い、更新していなければ分からないので空欄にする
+        if rec and not prev_best:
+            if rec["prev_best_rate"] is not None:
+                prev_best = rec["prev_best_rate"]
+            elif not is_new:
+                prev_best = None
         gain = round(rate - prev_best, 2) if isinstance(rate, (int, float)) and prev_best is not None else None
         judge = rec["judge"] if rec else {}
         row: Dict[str, Any] = {
@@ -295,9 +305,7 @@ class PlayRecorder:
             "total_notes": rec["total_notes"] if rec else None,
             "best_combo": rec["best_combo"] if rec else None,
             "is_max_combo": bool(result.get("is_max_combo")) or bool(rec and judge.get("break") == 0),
-            "is_new_record": bool(result.get("is_pb")) or bool(rec and rec["new_record_band"])
-                             or bool(prev_best is not None and isinstance(rate, (int, float))
-                                     and rate >= MIN_VALID_RATE and rate > prev_best + 1e-6),
+            "is_new_record": is_new,
             "prev_best_rate": f"{prev_best:.2f}" if prev_best is not None else None,
             "rate_gain": f"{gain:.2f}" if gain is not None else None,
             "dj_power": rec["dj_power"] if rec else None,

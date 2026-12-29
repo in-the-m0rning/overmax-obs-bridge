@@ -29,6 +29,13 @@ ROI = {
     "dj_class_point": (1568, 553, 1710, 595),
     "speed": (100, 725, 175, 780),
 }
+# 自己ベストを更新したときに RATE と SCORE の下に出る、プレイ前の自己ベストとの差（▲29.73% / ▲297279）。
+# (探す範囲, ▲ の幅)。中央揃えで桁数によって位置が変わるので、赤い ▲ を探して、その右側の数字だけを読む
+GAIN = {
+    "rate_gain": ((880, 640, 1030, 672), 14),
+    "score_gain": ((840, 800, 1090, 844), 22),
+}
+GAIN_ARROW_TOL = 3  # ▲ の幅の誤差（実測: 91 枚で 12〜14 と 22）
 NEW_RECORD_BAND = (760, 852, 1160, 892)
 NEW_RECORD_RATIO = 0.78  # 帯の中のオレンジ画素の割合（リザルト画面では約 0.86、それ以外はほぼ 0）
 
@@ -70,7 +77,7 @@ def judge_box(i: int) -> Tuple[int, int, int, int]:
 # カウントアップ演出で変わる、位置の決まった読み取り範囲（判定欄の 12 行と RATE・SCORE など）。
 # ここの画素が止まるまでは OCR しない（演出の途中の値を読んでも捨てるだけなので）
 STILL_BOXES = [judge_box(i) for i in range(len(JUDGE_LABELS))] + [
-    ROI[k] for k in ("rate", "score", "dj_power", "dj_class_point", "speed")]
+    ROI[k] for k in ("rate", "score", "dj_power", "dj_class_point", "speed")] + [area for area, _ in GAIN.values()]
 
 
 def band_is_new_record_bgra(width: int, height: int, bgra: bytes, step: int = 2) -> bool:

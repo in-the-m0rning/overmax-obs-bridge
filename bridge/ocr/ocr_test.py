@@ -32,10 +32,12 @@ def run_ocr_test(image_path: str) -> int:
     for label, value in zip(JUDGE_LABELS, reading["judge"]):
         print(f"  {label:<8}: {value}")
     for key in ("ring_max100", "ring_max1_90", "ring_break", "best_combo", "rate", "score",
-                "dj_power", "dj_class_point", "speed", "new_record_band"):
+                "dj_power", "dj_class_point", "speed", "new_record_band", "rate_gain", "score_gain"):
         print(f"  {key:<15}: {reading[key]}")
     good, status, rec = reconcile(reading)
     print(f"検証: {'OK' if good else 'NG'}  ({status})")
     if rec:
         print(f"  総ノーツ(判定の合計): {rec['total_notes']}")
+        if rec["prev_best_rate"] is not None:
+            print(f"  プレイ前の自己ベスト: {rec['prev_best_rate']:.2f}")
     return 0 if good else 2

@@ -380,7 +380,7 @@ DJ POWER は Overmax から届かず、カウントアップ演出が終わっ�
 | `best_combo` | BEST COMBO | OCR |
 | `is_max_combo` | MAX COMBO（BREAK 0）なら 1 | Overmax / 判定から |
 | `is_new_record` | NEW RECORD なら 1 | Overmax・画面の NEW RECORD 表示・プレイ前ベストとの比較のどれか（RATE 80% 未満では、比較は使わない） |
-| `prev_best_rate` `rate_gain` | プレイ前の自己ベストと、今回との差 | 選曲画面で読んだ自己ベスト（未プレイの譜面と、80% 未満の記録しか無い譜面は 0.00） |
+| `prev_best_rate` `rate_gain` | プレイ前の自己ベストと、今回との差 | 選曲画面で読んだ自己ベスト。Overmax は 80% 未満の自己ベストを 0% として届けるので、0% のときは、NEW RECORD ならリザルト画面の差（▲29.73% など）を OCR で読んで計算し（未プレイなら 0.00、差を読めなければ 0.00 のまま）、更新していなければ空欄 |
 | `dj_power` | DJ POWER | OCR |
 | `dj_class_point` | DJ CLASS のポイント | OCR |
 | `speed` | SPEED（エフェクター） | OCR |

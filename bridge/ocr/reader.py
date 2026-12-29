@@ -19,8 +19,8 @@ import threading
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
-from .layout import (JUDGE_LABELS, NEW_RECORD_BAND, NEW_RECORD_RATIO, REF_H, REF_W, RING_AREA, RING_DIGIT_SAT,
-                     RING_LABELS, RING_NUMBER_PAD, RING_NUMBER_TOP, ROI, judge_box)
+from .layout import (GAIN, GAIN_ARROW_TOL, JUDGE_LABELS, NEW_RECORD_BAND, NEW_RECORD_RATIO, REF_H, REF_W,
+                     RING_AREA, RING_DIGIT_SAT, RING_LABELS, RING_NUMBER_PAD, RING_NUMBER_TOP, ROI, judge_box)
 
 # JUDGE_LABELS と同じ順の、RATE の重み
 JUDGE_WEIGHTS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 1, 0]
@@ -160,6 +160,24 @@ class ResultReader:
         return box[0] + int(cols.min()) - 10, box[1], box[0] + int(cols.max()) + 10, box[3]
 
     @staticmethod
+    def _gain_digits(im, area: Tuple[int, int, int, int], arrow_width: int) -> Optional[Tuple[int, int, int, int]]:
+        """プレイ前の自己ベストとの差（▲29.73% など）の数字の範囲。▲ を数字と読み間違えないよう、▲ の右側に絞る。
+        ▲ が見つからなければ None"""
+        import numpy as np
+        a = np.asarray(im.crop(area), dtype=np.int16)
+        r, g, b = a[..., 0], a[..., 1], a[..., 2]
+        red = (r > 150) & (g < 70) & (b > 45) & (b < 130) & (r - b > 90)
+        cols = np.where(red.sum(axis=0) >= 2)[0]
+        if len(cols) == 0:
+            return None
+        # 背景も赤いことがあるので、左端から続いている列の数が ▲ の幅と合うかを確かめる
+        gaps = np.where(np.diff(cols) > 1)[0]
+        last = int(cols[gaps[0]] if len(gaps) else cols[-1])
+        if abs(last - int(cols[0]) + 1 - arrow_width) > GAIN_ARROW_TOL:
+            return None
+        return area[0] + last + 2, area[1], area[2], area[3]
+
+    @staticmethod
     def _band_is_new_record(im) -> bool:
         import numpy as np
         a = np.asarray(im.crop(NEW_RECORD_BAND), dtype=np.int16)
@@ -194,6 +212,18 @@ class ResultReader:
             # 見出しが見つからなければ None（決まった位置を読むと、別の見出しの数字を拾ってしまうことがある）
             return to_int(field(self._number_above(im, labels[key]), "count")) if key in labels else None
 
+        # プレイ前の自己ベストとの差は、更新したときだけ読む
+        new_record = self._band_is_new_record(im)
+
+        def gain(key: str, kind: str) -> Optional[str]:
+            if not new_record:
+                return None
+            box = self._gain_digits(im, *GAIN[key])
+            if box is None:
+                boxes.append(GAIN[key][0])  # ▲ があとから出たら読み直す
+                return None
+            return field(box, kind)
+
         best_combo = ring("best_combo")
         if best_combo is None:
             best_combo = to_int(field(ROI["best_combo"], "count"))
@@ -208,7 +238,9 @@ class ResultReader:
             "dj_power": to_float(field(ROI["dj_power"], "dj_power")),
             "dj_class_point": to_float(field(ROI["dj_class_point"], "dj_class_point")),
             "speed": to_float(field(ROI["speed"], "speed")),
-            "new_record_band": self._band_is_new_record(im),
+            "new_record_band": new_record,
+            "rate_gain": to_float(gain("rate_gain", "rate")),
+            "score_gain": to_int(gain("score_gain", "score")),
             # regions_unchanged で、次に撮った画面の数字が変わっていないか（読み直す必要があるか）を確かめるのに使う
             "read_boxes": boxes,
         }
@@ -217,6 +249,17 @@ class ResultReader:
 # ─────────────────────────────────────────────────────────────────────────────
 # 検証
 # ─────────────────────────────────────────────────────────────────────────────
+
+def prev_best_rate(reading: Dict[str, Any]) -> Optional[float]:
+    """リザルト画面の差（▲）から計算した、プレイ前の自己ベストの RATE。
+    SCORE の差から求めた値と RATE の差が合わなければ、読み間違いとみなして None"""
+    rate, score = reading.get("rate"), reading.get("score")
+    rate_gain, score_gain = reading.get("rate_gain"), reading.get("score_gain")
+    if rate is None or score is None or rate_gain is None or score_gain is None or score_gain > score:
+        return None
+    prev = (score - score_gain) // 100 / 100  # RATE は SCORE / 10000 の小数第 2 位までの切り捨て
+    return prev if abs(rate - rate_gain - prev) <= 0.011 else None
+
 
 def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
               ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
@@ -296,6 +339,7 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
         "dj_class_point": reading.get("dj_class_point"),
         "speed": reading.get("speed"),
         "new_record_band": bool(reading.get("new_record_band")),
+        "prev_best_rate": prev_best_rate(reading),  # 自己ベストを更新していないとき・読めないときは None
     }
     return True, status, record
 
@@ -303,4 +347,4 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
 def stable_key(record: Dict[str, Any]) -> Tuple[Any, ...]:
     """カウントアップ演出の途中でないか確かめるための比較キー"""
     return (record["rate"], record["score"], record["best_combo"], tuple(record["judge"].values()),
-            record["dj_power"], record["dj_class_point"])
+            record["dj_power"], record["dj_class_point"], record["prev_best_rate"])

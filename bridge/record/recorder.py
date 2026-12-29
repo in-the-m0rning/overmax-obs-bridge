@@ -10,12 +10,17 @@ from typing import Any, Dict, Optional, Tuple
 
 from ..judge import JUDGE_COLUMNS
 from ..ocr.capture import capture_game, encode_png
-from ..ocr.layout import RING_AREA, STILL_BOXES, regions_unchanged
+from ..ocr.layout import RING_AREA, STILL_BOXES, judge_panel_visible, regions_unchanged
 from ..ocr.reader import reconcile, stable_key
 from ..state import RESULT_HOLD_LEFT, BridgeState, chart_key
 from ..util import atomic_write_bytes, fmt_rate, log
 from .shooter import ResultShooter
 from .writer import PlayRecordWriter
+
+
+# これ未満の RATE は、Overmax がリザルトを無効として扱い、選曲画面の自己ベストも 0% として届ける（実ログで確認）。
+# 自己ベストと比べられず、表示しても選曲画面に戻ると消えるので、OCR で読めても表示には使わない（README の「80% 未満」）
+MIN_VALID_RATE = 80.0
 
 
 def filename_part(text: str, limit: int = 80) -> str:
@@ -37,10 +42,12 @@ class PlayRecorder:
     """リザルト画面に入るたびに、画面を OCR して 1 プレイ分の記録を CSV に追記し、
     NEW RECORD ならそのリザルト画面のスクリーンショットを保存するスレッド"""
 
-    FIRST_DELAY = 3   # リザルト画面に入ってから最初に撮るまでの待ち（秒）
+    FIRST_DELAY = 3.0   # リザルト画面に入ってから最初に撮るまでの待ち（秒）
     INTERVAL = 0.5      # 撮り直しの間隔（カウントアップ演出が終わるのを待つため、数字が止まったと確かめられるまで撮る）
-    STILL_WAIT = 2.0    # 数字が止まるのをこの秒数まで待ってから OCR する。過ぎたら止まらなくても毎回読む（背景の演出などで画素が揺れ続けるとき）
-    MAX_WAIT = 12.0     # この時間で読み切れなければ諦める
+    STILL_WAIT = 2.0    # 最初に撮ってから、判定欄が出て数字が止まるのをこの秒数まで待つ。過ぎたら待たずに毎回読む（背景の演出などで画素が揺れ続けるとき）
+    BLIND_WAIT = 12.0   # リザルト画面に入ってからこの秒数を過ぎたら、判定欄が見えているときだけ読む（報酬の画面などを何度も読まない）
+    CONFIRM_WAIT = 8.0  # 検証に 1 回通ったあと、この秒数で確かめきれなければ、その値を使う
+    MAX_WAIT = 60.0     # 1 回も読めないまま、この秒数を過ぎたら諦める。報酬の画面（GOT REWARDS）は閉じるまで判定欄が見えないので長くする
     FAILED_KEEP = 30    # 読み取りに失敗したときの画像を残す枚数
 
     def __init__(self, state: BridgeState, writer: Optional[PlayRecordWriter], reader: Any,
@@ -93,13 +100,15 @@ class PlayRecorder:
         confirmed: Optional[Tuple[Dict[str, Any], str]] = None
         overmax_sig, overmax_since = None, 0.0
         # OCR は 1 回に CPU を数秒使うので、結果の変わらない読み取りはしない（CPU 使用率がリザルト画面で跳ね上がっていた）:
-        # ・数字が止まる（前に撮った画面と STILL_BOXES の画素が同じになる）までは、カウントアップ演出の途中なので読まない
+        # ・判定欄が出て数字が止まる（前に撮った画面と STILL_BOXES の画素が同じになる）までは、演出の途中なので読まない
         # ・前回の読み取りから、読んだ範囲の画素が変わっていなければ読み直さない。前回が検証に通っていれば、
         #   同じ値を 2 回続けて読めたのと同じなので確定し、通っていなければ同じ失敗になるので画面が変わるまで待つ
         prev_img = None
         read_img, read_boxes, read_ok = None, [], False  # 最後に OCR した画面・読んだ範囲・検証に通ったか
         reads = 0
+        candidate_at: Optional[float] = None  # 最初に検証に通った時刻
         stop.wait(self.FIRST_DELAY)
+        first_shot = time.time()
         while not stop.is_set():
             snap = self.state.record_snapshot()
             if snap["seq"] != seq or not snap["in_result"]:
@@ -111,18 +120,23 @@ class PlayRecorder:
                 except Exception as e:  # noqa: BLE001
                     last_status, candidate_key, read_img = f"failed:{type(e).__name__}:{e}", None, None
                 else:
-                    last_img = img
+                    if last_img is None:
+                        last_img = img
                     if read_img is not None and regions_unchanged(read_img, img, read_boxes):
                         if read_ok:
                             confirmed = candidate
                             break
                         do_read = False
                     else:
-                        still = prev_img is not None and regions_unchanged(
-                            prev_img, img, STILL_BOXES)
-                        do_read = still or time.time() - started >= self.STILL_WAIT
+                        now = time.time()
+                        if now - first_shot < self.STILL_WAIT:
+                            do_read = (prev_img is not None and regions_unchanged(prev_img, img, STILL_BOXES)
+                                       and judge_panel_visible(img))
+                        else:
+                            do_read = now - started < self.BLIND_WAIT or judge_panel_visible(img)
                     prev_img = img
                     if do_read:
+                        last_img = img  # 読めなかったときに残すのは、最後に読んだ画面
                         reads += 1
                         read_img, read_boxes, read_ok = None, [], False
                         try:
@@ -142,6 +156,7 @@ class PlayRecorder:
                                 confirmed = (rec, status)
                                 break
                             candidate, candidate_key = (rec, status), key
+                            candidate_at = candidate_at or time.time()
                         else:
                             candidate_key = None
             else:
@@ -152,7 +167,8 @@ class PlayRecorder:
                     overmax_sig, overmax_since = sig, time.time()
                 elif sig is not None and time.time() - overmax_since >= 1.0:
                     break
-            if time.time() - started > self.MAX_WAIT:
+            if time.time() - started > self.MAX_WAIT or (
+                    candidate_at is not None and time.time() - candidate_at > self.CONFIRM_WAIT):
                 break
             stop.wait(self.INTERVAL)
         ocr_note = f"OCR {reads} 回・{time.time() - started:.1f} 秒" if self.reader is not None else ""
@@ -161,11 +177,14 @@ class PlayRecorder:
         if snap["seq"] == seq and snap["in_result"]:
             last_snap = snap
 
-        # 読み取りが済んだあとで Overmax の結果がまだ届いていなければ、少しだけ待つ
-        if confirmed or candidate:
+        # 読み取りが済んだあとで Overmax の結果がまだ届いていなければ、先に OCR の値を表示に出し、
+        # プレイ記録に使う曲と結果（is_pb など）は、もう少しだけ Overmax を待つ
+        chosen = confirmed or candidate
+        if chosen:
+            self._show_ocr_result(seq, snap, *chosen)
             for _ in range(10):
                 snap = self.state.record_snapshot()
-                if snap["seq"] != seq or not snap["in_result"] or snap["result"] or stop.is_set():
+                if snap["seq"] != seq or not snap["in_result"] or snap["overmax_result"] or stop.is_set():
                     break
                 stop.wait(0.3)
             if snap["seq"] == seq and snap["in_result"]:
@@ -209,6 +228,23 @@ class PlayRecorder:
         if shooter is not None and row["is_new_record"]:
             shot, shot_error = shooter.finish()
             self._save_shot(shot, shot_error, row, entered_ms)
+
+    def _show_ocr_result(self, seq: int, snap: Dict[str, Any], rec: Dict[str, Any], status: str) -> None:
+        """リザルト画面が出ていても、Overmax が認識できずに結果を届けないことがある（実ログでは 42 プレイ中 2 回）。
+        そのときは OCR で読んだ結果を表示に出す。NEW RECORD なら DJ POWER も同時に切り替える"""
+        song = snap["song"]
+        if snap["result"] or not song or not status.startswith("ok") or rec["rate"] < MIN_VALID_RATE:
+            return
+        song_id, mode, diff = song.get("song_id"), song.get("mode"), song.get("diff")
+        shown = self.state.record_ocr_result(seq, song_id, mode, diff, rec["rate"],
+                                             rec["judge"]["break"] == 0, rec["new_record_band"])
+        if shown is None:  # 届いた・リザルト画面を抜けた・別の譜面に変わった
+            return
+        if shown["is_pb"] and rec["dj_power"] is not None:
+            self.state.set_dj_power_from_result(song_id, mode, diff, song.get("level"), rec["dj_power"])
+        self.state.end_result_hold(seq)
+        log(f"Overmax から結果が届かないので、OCR で読んだ結果を表示します: {fmt_rate(shown['rate'])}"
+            f"{' MAX COMBO' if shown['is_max_combo'] else ''}{' → NEW RECORD' if shown['is_pb'] else ''}")
 
     def _save_shot(self, shot: Optional[Tuple[int, int, bytes]], why: str, row: Dict[str, Any],
                    entered_ms: int) -> None:

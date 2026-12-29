@@ -119,6 +119,12 @@ def judge_panel_level_bgra(width: int, height: int, bgra: bytes) -> float:
     return 1.0 if level >= JUDGE_LEVEL_FULL else level
 
 
+def judge_panel_visible(im) -> bool:
+    """capture_game で撮った画面に、判定欄（JUDGEMENT DETAILS）の 12 行の数字がすべて写っているか。
+    演出の途中や、報酬の画面（GOT REWARDS）などが重なっていて読めない画面を、OCR せずに見分けるのに使う"""
+    return judge_panel_level_bgra(im.width, im.height, im.tobytes("raw", "BGRX")) > 0
+
+
 def regions_unchanged(a, b, boxes: List[Tuple[int, int, int, int]], tol: int = PIXEL_TOL) -> bool:
     """capture_game で撮った 2 枚の画面で、boxes（1920x1080 基準。画面の大きさに合わせて拡大縮小する）の範囲の画素が
     変わっていないか。変わっていなければ、その範囲の数字は止まっている（読み直しても同じ値になる）"""

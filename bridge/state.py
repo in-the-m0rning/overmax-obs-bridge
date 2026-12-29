@@ -49,6 +49,7 @@ class BridgeState:
         self.phase = "unknown"
         self.song: Optional[Dict[str, Any]] = None
         self.result: Optional[Dict[str, Any]] = None
+        self._result_from_ocr = False  # result が Overmax からではなく OCR の値か（record_ocr_result）
         # プレイ開始時点の自己ベスト（リザルトで NEW RECORD を判定する基準）
         self.baseline: Optional[Dict[str, Any]] = None
         # リザルト画面に入るたびに 1 増える番号（プレイ記録を 1 プレイにつき 1 回だけ書くための目印）
@@ -293,6 +294,7 @@ class BridgeState:
                 "entered_ms": self.result_entered_ms,
                 "song": dict(self.song) if self.song else None,
                 "result": dict(self.result) if self.result else None,
+                "overmax_result": self.result is not None and not self._result_from_ocr,  # Overmax から結果が届いたか
                 "baseline": dict(self.baseline) if self.baseline else None,
             }
 
@@ -304,48 +306,71 @@ class BridgeState:
         どちらかが更新と判断すれば NEW RECORD。同じリザルト画面の中では一度ついた NEW RECORD を消さない。
         """
         with self._lock:
-            key = (song_id, mode, diff)
-            prev = self.result if self.result and chart_key(self.result) == key else None
-            if self.baseline is None or self.baseline.get("key") != key:
-                # プレイ開始を見逃した場合は、今の楽曲情報（まだ更新前の自己ベスト）を基準にする
-                cur = self._baseline_from_song()
-                self.baseline = cur if cur and cur["key"] == key else {"key": key, "best_rate": None, "best_known": False}
-            base = self.baseline
-            local_pb: Optional[bool] = None
-            if base["best_known"] and isinstance(rate, (int, float)):
-                local_pb = rate > (base["best_rate"] or 0.0) + 1e-6
-            is_pb = bool(overmax_pb) or bool(local_pb) or bool(prev and prev.get("is_pb"))
-            if overmax_pb:
-                reason = "Overmax の判定"
-            elif local_pb:
-                b = base["best_rate"]
-                reason = f"前回ベスト {b:.2f}% から更新" if isinstance(b, (int, float)) else "初クリア"
-            elif prev and prev.get("is_pb"):
-                reason = "同じリザルト画面で更新済み"
-            elif local_pb is None and overmax_pb is None:
-                reason = "判定材料なし（プレイ前の自己ベスト不明）"
-            else:
-                reason = "更新なし"
-            result = {
-                "song_id": song_id, "mode": mode, "diff": diff,
-                "rate": round(rate, 2) if isinstance(rate, (int, float)) else None,
-                "is_max_combo": bool(is_max_combo) or bool(prev and prev.get("is_max_combo")
-                                                          and prev.get("rate") == rate),
-                "is_pb": is_pb,
-                "ts_ms": int(time.time() * 1000),
-            }
-            self._update_hold_locked(key, prev, result, local_pb is not None or overmax_pb is not None)
-            changed = {k: v for k, v in result.items() if k != "ts_ms"} != \
-                ({k: v for k, v in prev.items() if k != "ts_ms"} if prev else None)
-            self.result = result
-            # 自己ベストを更新したら、楽曲情報の BEST 欄も新しい値にする
-            if is_pb and self.song and chart_key(self.song) == key and isinstance(rate, (int, float)):
-                best = self.song.get("best_rate")
-                if best is None or rate > best:
-                    self.song = dict(self.song, best_rate=round(rate, 2), is_max_combo=bool(is_max_combo))
-            if changed:
-                self._touch()
-            return dict(result), reason
+            self._result_from_ocr = False
+            return self._record_result_locked(song_id, mode, diff, rate, is_max_combo, overmax_pb)
+
+    def record_ocr_result(self, seq: int, song_id: Any, mode: Any, diff: Any, rate: float,
+                          is_max_combo: bool, new_record_band: bool) -> Optional[Dict[str, Any]]:
+        """Overmax から結果が届かないリザルトに、OCR で読んだ結果を入れる。入れたら結果を、入れなかったら None を返す。
+
+        Overmax の結果が届いていれば、そちらを優先して何もしない（後から届いたときも record_result で上書きされる）。
+        seq 番のリザルト画面を抜けたあとや、別の譜面に変わったあとにも入れない
+        """
+        with self._lock:
+            if (self.result_seq != seq or not self.display_scene.startswith("Result") or self.result is not None
+                    or chart_key(self.song) != (song_id, mode, diff)):
+                return None
+            self._result_from_ocr = True
+            return self._record_result_locked(song_id, mode, diff, rate, is_max_combo, new_record_band)[0]
+
+    def _record_result_locked(self, song_id: Any, mode: Any, diff: Any, rate: Optional[float],
+                              is_max_combo: bool, overmax_pb: Optional[bool]) -> Tuple[Dict[str, Any], str]:
+        # Overmax の RATE は 32 ビットの小数（99.33 なら 99.33000183…）で届く。自己ベストは小数第 2 位に丸めてあるので、
+        # 同じ桁にそろえてから比べる（そろえないと、自己ベストと同じ RATE でも更新したことになる）
+        if isinstance(rate, (int, float)):
+            rate = round(rate, 2)
+        key = (song_id, mode, diff)
+        prev = self.result if self.result and chart_key(self.result) == key else None
+        if self.baseline is None or self.baseline.get("key") != key:
+            # プレイ開始を見逃した場合は、今の楽曲情報（まだ更新前の自己ベスト）を基準にする
+            cur = self._baseline_from_song()
+            self.baseline = cur if cur and cur["key"] == key else {"key": key, "best_rate": None, "best_known": False}
+        base = self.baseline
+        local_pb: Optional[bool] = None
+        if base["best_known"] and isinstance(rate, (int, float)):
+            local_pb = rate > (base["best_rate"] or 0.0) + 1e-6
+        is_pb = bool(overmax_pb) or bool(local_pb) or bool(prev and prev.get("is_pb"))
+        if overmax_pb:
+            reason = "Overmax の判定"
+        elif local_pb:
+            b = base["best_rate"]
+            reason = f"前回ベスト {b:.2f}% から更新" if isinstance(b, (int, float)) else "初クリア"
+        elif prev and prev.get("is_pb"):
+            reason = "同じリザルト画面で更新済み"
+        elif local_pb is None and overmax_pb is None:
+            reason = "判定材料なし（プレイ前の自己ベスト不明）"
+        else:
+            reason = "更新なし"
+        result = {
+            "song_id": song_id, "mode": mode, "diff": diff,
+            "rate": rate if isinstance(rate, (int, float)) else None,
+            "is_max_combo": bool(is_max_combo) or bool(prev and prev.get("is_max_combo")
+                                                      and prev.get("rate") == rate),
+            "is_pb": is_pb,
+            "ts_ms": int(time.time() * 1000),
+        }
+        self._update_hold_locked(key, prev, result, local_pb is not None or overmax_pb is not None)
+        changed = {k: v for k, v in result.items() if k != "ts_ms"} != \
+            ({k: v for k, v in prev.items() if k != "ts_ms"} if prev else None)
+        self.result = result
+        # 自己ベストを更新したら、楽曲情報の BEST 欄も新しい値にする
+        if is_pb and self.song and chart_key(self.song) == key and isinstance(rate, (int, float)):
+            best = self.song.get("best_rate")
+            if best is None or rate > best:
+                self.song = dict(self.song, best_rate=rate, is_max_combo=bool(is_max_combo))
+        if changed:
+            self._touch()
+        return dict(result), reason
 
     def current_song(self) -> Optional[Dict[str, Any]]:
         with self._lock:

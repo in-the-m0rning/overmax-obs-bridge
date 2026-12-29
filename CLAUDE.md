@@ -59,8 +59,10 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 - `phase` が `play` になった時点で前回のリザルトを消し、そのときの自己ベストを `baseline` として保存する。リザルトから選曲画面に戻ったときもリザルトと `baseline` を消す（プレイ画面を認識できなかった同じ譜面の再プレイに、前回の NEW RECORD を持ち越さないため）
 - リザルト画面で届く `rate` は**今回の結果**で、自己ベストではない。`_keep_previous_best` で BEST 欄を前の値のまま保つ。選曲画面で読んだ値には `best_known=True` をつける（0% は未プレイと分かっている）
 - `play_verified` は選曲画面でも届くので、リザルト画面のものだけを結果として扱う。`song_detected`/`context_updated` の rate もリザルト画面では結果として記録する（`play_verified` が来なくても RESULT を出すため）
+- RATE は `_record_result_locked` の最初で小数第 2 位に丸めてから比べる。Overmax の RATE は 32 ビットの小数（99.33 なら 99.33000183…）で届き、丸めないと自己ベストと同じ RATE でも更新したことになる
 - NEW RECORD は次のどれかで成立する（`record_result`）: Overmax の `is_pb`、`baseline` より高い rate、同じリザルト画面で一度成立済み。更新したら `song.best_rate` も書き換える。判定理由はコンソールに出る
-- Overmax は RATE 80% 未満（`MIN_VALID_RATE`）のリザルトを無効として扱い、リザルト画面で曲や rate を送らない（画面の切り替わりだけ届く）。そのため HTML 側は、譜面一致の結果が無くてもリザルト画面にいる間は RESULT を出す（`resultNoData`。panel は RATE 欄を「—」、overlay は「RESULT —」）。NEW RECORD の判定はできない
+- Overmax は RATE 80% 未満（`MIN_VALID_RATE`）のリザルトを無効として扱い、リザルト画面で曲や rate を送らない（画面の切り替わりだけ届く）。そのため HTML 側は、譜面一致の結果が無くてもリザルト画面にいる間は RESULT を出す（`resultNoData`。panel は RATE 欄を「—」、overlay は「RESULT —」）。NEW RECORD の判定はできない（選曲画面の自己ベストも 0% で届くので、OCR で RATE が分かっても比べられない）
+- 80% 以上でも、認識が途切れて結果が届かないことがある（実ログで 42 プレイ中 2 回）。そのときは `PlayRecorder._show_ocr_result` が OCR の値を `record_ocr_result` で `result` に入れる。Overmax の結果が届いていれば何もせず、後から届けばそちらで上書きする。`result` がどちらのものかは `record_snapshot()` の `overmax_result` で分かる
 
 ### プレイ記録と DJ CLASS
 
@@ -79,7 +81,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 `atomic_write` / `atomic_write_bytes` は一時ファイル + `os.replace` で書き、失敗したら最大 5 回やり直す（OBS がファイルを開いていると Windows で置換に失敗するため）。出力ファイルは必ずこの関数で書く。
 
-例外は追記していく `play_records.csv` で、`PlayRecordWriter` が UTF-8（BOM 付き。Excel で文字化けしないため）で追記する。Excel で開いたままで書けないときは `play_records.pending.csv` に退避し、次に書けたときに元のファイルへ戻す。先頭行が `RECORD_COLUMNS` と違う既存のファイルは、日時つきの別名に移して新しく始める。
+例外は追記していく `play_records.csv` で、`PlayRecordWriter` が UTF-8（BOM 付き。Excel で文字化けしないため）で追記する。Excel で開いたままで書けないときは `play_records.pending.csv` に退避し、次に書けたときに元のファイルへ戻す。先頭行が `RECORD_COLUMNS` と違う既存のファイルと、UTF-8 で読めないファイル（Excel で「CSV (コンマ区切り)」として保存し直すと Shift-JIS になる）は、日時つきの別名に移して新しく始める。
 
 ## フロントエンド（`web/`）
 

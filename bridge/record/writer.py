@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import os
 import time
 from pathlib import Path
@@ -40,21 +41,30 @@ class PlayRecordWriter:
         try:
             with self.pending_path.open("r", encoding="utf-8-sig", newline="") as f:
                 rows = list(csv.reader(f))
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return []
         return rows[1:] if rows and rows[0] == RECORD_COLUMNS else []
 
     @staticmethod
-    def _append_rows(path: Path, rows: list) -> None:
+    def _unusable_reason(path: Path) -> str:
+        """既存のファイルに追記できない理由（ファイル名に続ける文。追記できるなら空）。Excel で「CSV (コンマ区切り)」として保存し直すと Shift-JIS になる。
+        先頭行は英字だけなので、先頭行だけを見ても文字コードの違いは分からない。ファイル全体が UTF-8 で読めるかを確かめる"""
+        try:
+            text = path.read_bytes().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return " が UTF-8 以外の文字コードで保存されていた"
+        first = next(csv.reader(io.StringIO(text, newline="")), None)
+        return "" if first == RECORD_COLUMNS else " の列構成が変わっていた"
+
+    @classmethod
+    def _append_rows(cls, path: Path, rows: list) -> None:
         new_file = not path.exists() or path.stat().st_size == 0
-        if not new_file:
-            with path.open("r", encoding="utf-8-sig", newline="") as f:
-                first = next(csv.reader(f), None)
-            if first != RECORD_COLUMNS:  # 列の構成が変わっていたら、古いファイルは別名で残して新しく始める
-                backup = path.with_name(f"{path.stem}.{time.strftime('%Y%m%d_%H%M%S')}{path.suffix}")
-                os.replace(path, backup)
-                log(f"CSV の列構成が変わっていたため、古いファイルを {backup.name} に移しました")
-                new_file = True
+        reason = "" if new_file else cls._unusable_reason(path)
+        if reason:  # 古いファイルは別名で残して新しく始める
+            backup = path.with_name(f"{path.stem}.{time.strftime('%Y%m%d_%H%M%S')}{path.suffix}")
+            os.replace(path, backup)
+            log(f"{path.name}{reason}ため、古いファイルを {backup.name} に移しました")
+            new_file = True
         with path.open("a", encoding="utf-8-sig", newline="") as f:  # BOM 付きで Excel でも文字化けしない
             writer = csv.writer(f)
             if new_file:

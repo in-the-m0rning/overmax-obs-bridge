@@ -32,6 +32,6 @@ paths:
 - **NEW RECORD のスコアの保留（`_hold`）**: スコアは Overmax からすぐ届くが、DJ POWER は OCR を待つので 5〜6 秒遅れる。同時に切り替えるため、`record_result` が呼ぶ `_update_hold_locked` で保留し、DJ POWER が分かったときに同じ `_touch()` で両方を見せる
   - 保留中も `self.song`・`self.result` は新しい値で、`snapshot()` が `_shown_locked()` で前の値に置き換えるだけ（`record_snapshot`・`baseline`・`pb_return_seq` には新しい値が要るため）。表示に使う値は必ず `snapshot()` から取る。HTML では `result` が null のリザルト画面になるので、`resultNoData` と同じ「RESULT・—」になる
   - 保留するのは NEW RECORD のときと、まだ判定できないとき（`play_verified` の前など）。更新なしと分かったらすぐ出す。`PlayRecorder` の OCR の準備ができていて（`enable_result_hold`）、`dj_class_enabled` のときだけ働く
-  - 終わるのは、OCR（`set_dj_power_from_result`）か V-Archive（`merge_dj_powers`）で DJ POWER が分かったとき、`PlayRecorder` が読み終えた・諦めたとき（`end_result_hold`。読めないままリザルト画面を抜けていれば、V-Archive からの取り直しを `RESULT_HOLD_LEFT` 秒待つ）、`RESULT_HOLD_MAX` 秒の時間切れ（`update_phase`）のどれか。`_record_play` に途中で戻る経路を足すときは、必ず `end_result_hold` を呼ぶ
+  - 終わるのは、OCR（`set_dj_power_from_result`）か V-Archive（`merge_dj_powers`）で DJ POWER が分かったとき、`PlayRecorder` が読み終えた・諦めたとき（`end_result_hold`。読めないままリザルト画面を抜けていれば、V-Archive からの取り直しを `RESULT_HOLD_LEFT` 秒待つ）、`RESULT_HOLD_MAX` 秒の時間切れ（`update_phase`）のどれか。Overmax の結果が届かず OCR の値を表示に出すとき（`_show_ocr_result`）も、DJ POWER を反映してからすぐ `end_result_hold` を呼び、同時に切り替える。`_record_play` に途中で戻る経路を足すときは、必ず `end_result_hold` を呼ぶ
   - 同じ結果はリザルト画面にいる間に何度も届くので、一度出したリザルトは `_hold_done_seq` に番号を入れて、もう保留しない（入れないと、出したスコアがまた隠れる）
 - HTML は `st.dj_class.enabled` が false なら欄ごと出さない

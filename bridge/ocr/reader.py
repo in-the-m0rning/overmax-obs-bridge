@@ -20,7 +20,8 @@ from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
 from .layout import (GAIN, GAIN_ARROW_TOL, JUDGE_LABELS, NEW_RECORD_BAND, NEW_RECORD_RATIO, REF_H, REF_W,
-                     RING_AREA, RING_DIGIT_SAT, RING_LABELS, RING_NUMBER_PAD, RING_NUMBER_TOP, ROI, judge_box)
+                     RING_AREA, RING_BREAK_PAD, RING_DIGIT_PAD, RING_DIGIT_SAT, RING_LABELS, RING_NUMBER_PAD,
+                     RING_NUMBER_TOP, ROI, judge_box)
 
 # JUDGE_LABELS と同じ順の、RATE の重み
 JUDGE_WEIGHTS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 1, 0]
@@ -148,16 +149,20 @@ class ResultReader:
         return {key: rect for key, (_, rect) in found.items()}
 
     @staticmethod
-    def _number_above(im, label: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
-        """見出しのすぐ上にある数字の範囲。色のついた列（数字）があればそこに絞る"""
+    def _number_above(im, label: Tuple[int, int, int, int], key: str) -> Tuple[int, int, int, int]:
+        """見出し（key は RING_LABELS のキー）のすぐ上にある数字の範囲。色のついた列（数字）があればそこに絞る"""
         import numpy as np
         left, top, right, _ = label
         box = (left - RING_NUMBER_PAD, top - RING_NUMBER_TOP, right + RING_NUMBER_PAD, top - 1)
         a = np.asarray(im.crop(box), dtype=np.int16)[:-4]  # 下端は見出しの帯の縁がかかるので除く
-        cols = np.where(((a.max(axis=2) - a.min(axis=2)) > RING_DIGIT_SAT).sum(axis=0) >= 3)[0]
+        if key == "ring_break":  # 光る星を数字と一緒に切り出さないよう、赤い列だけにする
+            color, pad = a[..., 0] - a[..., 1], RING_BREAK_PAD
+        else:
+            color, pad = a.max(axis=2) - a.min(axis=2), RING_DIGIT_PAD
+        cols = np.where((color > RING_DIGIT_SAT).sum(axis=0) >= 3)[0]
         if len(cols) == 0:
             return box
-        return box[0] + int(cols.min()) - 10, box[1], box[0] + int(cols.max()) + 10, box[3]
+        return box[0] + int(cols.min()) - pad, box[1], box[0] + int(cols.max()) + pad, box[3]
 
     @staticmethod
     def _gain_digits(im, area: Tuple[int, int, int, int], arrow_width: int) -> Optional[Tuple[int, int, int, int]]:
@@ -210,7 +215,7 @@ class ResultReader:
 
         def ring(key: str) -> Optional[int]:
             # 見出しが見つからなければ None（決まった位置を読むと、別の見出しの数字を拾ってしまうことがある）
-            return to_int(field(self._number_above(im, labels[key]), "count")) if key in labels else None
+            return to_int(field(self._number_above(im, labels[key], key), "count")) if key in labels else None
 
         # プレイ前の自己ベストとの差は、更新したときだけ読む
         new_record = self._band_is_new_record(im)
@@ -271,6 +276,8 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
     ・Rate は判定の加重平均、SCORE は Rate×10000 の切り捨てで、どちらも判定の数から計算できる
       （2 枚のスクリーンショットで確認）。食い違っても記録は残し、状態に warn を付ける
       （ゲーム側の仕様差で誤って捨てないため）。
+    ・BEST COMBO は 1 か所にしか出ないので、判定の数から計算した下限だけを確かめる。読めないときと下限より
+      小さいときは、ほかの値は採用し、BEST COMBO だけ None にして状態に no_best_combo を付ける。
     """
     j: List[Optional[int]] = list(reading["judge"])
     inferred: List[str] = []
@@ -305,7 +312,7 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
     missing = [JUDGE_LABELS[i] for i, v in enumerate(j) if v is None]
     if missing:
         return fail("unreadable:" + "+".join(missing))
-    for name in ("rate", "score", "best_combo"):
+    for name in ("rate", "score"):
         if reading.get(name) is None:
             return fail(f"unreadable:{name}")
 
@@ -318,7 +325,11 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
         return fail("rate_out_of_range")
     if not 0 <= score <= 1_000_000:
         return fail("score_out_of_range")
+    # コンボは BREAK でしか途切れないので、BREAK 以外の判定を BREAK で (BREAK + 1) 個に区切った平均より短くならない
+    # （記録 106 件で、0 と読み間違えた 1 件を除き例外なし）。
     # BEST COMBO は判定の合計を超えることがある（実測: 判定 1226 件で 1386）ので、上限では検証しない
+    if best_combo is not None and best_combo * (counts[11] + 1) < total - counts[11]:
+        best_combo = None
 
     warnings: List[str] = []
     weighted = sum(w * n for w, n in zip(JUDGE_WEIGHTS, counts))
@@ -332,6 +343,8 @@ def reconcile(reading: Dict[str, Any], overmax_rate: Optional[float] = None
     status = "warn:" + "+".join(warnings) if warnings else "ok"
     if inferred:
         status += ";inferred=" + "+".join(inferred)
+    if best_combo is None:
+        status += ";no_best_combo"
     record = {
         "rate": rate, "score": score, "best_combo": best_combo, "total_notes": total,
         "judge": dict(zip(JUDGE_LABELS, counts)),

@@ -146,12 +146,20 @@ class PlayRecorder:
                             ok, status, rec = reconcile(
                                 reading, (snap["result"] or {}).get("rate"))
                             # 読めなかったときは、見出しを探す範囲（光の演出で隠れることがある）が変わっても読み直す
+                            complete = rec is not None and rec["best_combo"] is not None
                             read_img = img
-                            read_boxes = reading["read_boxes"] + ([] if ok else [RING_AREA])
+                            read_boxes = reading["read_boxes"] + ([] if complete else [RING_AREA])
                         except Exception as e:  # noqa: BLE001
                             ok, status, rec = False, f"failed:{type(e).__name__}:{e}", None
                         last_status = status
-                        if ok and rec is not None:  # rec が None になるのは ok が False のときだけ
+                        if ok and rec is not None and rec["best_combo"] is None:
+                            # BEST COMBO だけ読めていない。確定せずに CONFIRM_WAIT まで読み直し、
+                            # それでも読めなければ BEST COMBO を空欄にして記録する
+                            candidate_key = None
+                            if candidate is None or candidate[0]["best_combo"] is None:
+                                candidate = (rec, status)
+                            candidate_at = candidate_at or time.time()
+                        elif ok and rec is not None:  # rec が None になるのは ok が False のときだけ
                             read_ok = True
                             key = stable_key(rec)
                             if key == candidate_key:

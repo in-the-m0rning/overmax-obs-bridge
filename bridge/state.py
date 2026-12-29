@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .djclass import DJCLASS_MODES, dj_class_tier
 from .judge import JUDGE_COLUMNS, JUDGE_WEIGHTS, floor_percent
@@ -22,6 +22,10 @@ DEFAULT_SELECT_GRACE = 0.0
 # DJ POWER は OCR で読むので、Overmax から届くスコアより 5〜6 秒ほど遅れて分かるため
 RESULT_HOLD_MAX = 10.0   # この秒数を過ぎたら、DJ POWER を待たずにスコアを出す
 RESULT_HOLD_LEFT = 5.0   # DJ POWER を読めないままリザルト画面を抜けたとき、V-Archive から取れるのを待つ秒数
+
+# /state.json に入れるプレイ履歴の件数（パネルの一覧に出すのは、欄に入る分だけ）
+HISTORY_SESSION_MAX = 10  # このセッションの分
+HISTORY_CHART_MAX = 20    # 表示中の譜面の分（パネルは RATE の推移のグラフにすべて使う）
 
 
 # 譜面 1 つ分の (DJ POWER, その譜面の最大値)。分からない値は None
@@ -80,6 +84,10 @@ class BridgeState:
         self.session_plays = 0   # 累計に入れたプレイの数
         self.session_missed = 0  # リザルト画面を読み取れず、累計に入っていないプレイの数
         self.session_judge: Dict[str, int] = {name: 0 for name in JUDGE_COLUMNS}
+        # プレイ履歴（record/history.py の history_entry の値。どちらも古い順）
+        self.session_history: List[Dict[str, Any]] = []  # このセッションの分
+        self.chart_history: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}  # 譜面ごと。CSV にある過去の分も含む
+        self._last_play_seq = 0  # session_history の最後のプレイの、リザルトの番号（result_seq）
         self.version = 0
         self.updated_ms = 0
 
@@ -219,6 +227,32 @@ class BridgeState:
             "rate": floor_percent(sum(JUDGE_WEIGHTS[name] * n for name, n in judge.items()), total * 100),
             "judge": judge,
             "judge_percent": {name: floor_percent(n, total) for name, n in judge.items()},
+        }
+
+    def load_history(self, entries: List[Dict[str, Any]]) -> None:
+        """CSV にある過去のプレイを、譜面ごとの履歴に入れる（起動時に 1 回だけ呼ぶ）"""
+        with self._lock:
+            for entry in sorted(entries, key=lambda e: e["played_ms"]):  # Excel で並べ替えられていても、古い順にそろえる
+                self.chart_history.setdefault(chart_key(entry) or (), []).append(entry)
+            self._touch()
+
+    def add_history(self, seq: int, entry: Dict[str, Any]) -> None:
+        """seq 番のリザルトのプレイを履歴に足す"""
+        with self._lock:
+            self.session_history.append(entry)
+            self.chart_history.setdefault(chart_key(entry) or (), []).append(entry)
+            self._last_play_seq = seq
+            self._touch()
+
+    def _history_locked(self) -> Dict[str, Any]:
+        # 今のリザルト画面のプレイには current をつける（パネルが色を変える）
+        current = self.session_history[-1] if (
+            self.session_history and self.display_scene.startswith("Result")
+            and self._last_play_seq == self.result_seq) else None
+        chart = self.chart_history.get(chart_key(self.song) or (), [])
+        return {
+            "session": [dict(e) for e in self.session_history[-HISTORY_SESSION_MAX:]],  # 古い順
+            "chart": [dict(e, current=e is current) for e in reversed(chart[-HISTORY_CHART_MAX:])],  # 新しい順
         }
 
     def session(self) -> Dict[str, Any]:
@@ -528,6 +562,7 @@ class BridgeState:
                     "modes": {m: dict(v) for m, v in self.dj_class.items()},
                 },
                 "session": self._session_locked(),
+                "history": self._history_locked(),
                 "version": self.version,
                 "updated_ms": self.updated_ms,
             }

@@ -14,6 +14,7 @@ from ..ocr.layout import RING_AREA, STILL_BOXES, judge_panel_visible, regions_un
 from ..ocr.reader import reconcile, stable_key
 from ..state import RESULT_HOLD_LEFT, BridgeState, chart_key
 from ..util import atomic_write_bytes, fmt_rate, log
+from .history import history_entry
 from .shooter import ResultShooter
 from .writer import PlayRecordWriter
 
@@ -55,7 +56,7 @@ class PlayRecorder:
                  window_title: str, disabled_reason: str, failed_dir: Path,
                  shot_dir: Optional[Path]) -> None:
         self.state = state
-        self.writer = writer  # --no-record のときは None（スクリーンショットだけ撮る）
+        self.writer = writer  # --no-record のときは None（履歴とスクリーンショットだけ）
         self.reader = reader  # ocr.reader.ResultReader。OCR を使わないときは None
         self.window_title = window_title
         self.disabled_reason = disabled_reason
@@ -219,6 +220,10 @@ class PlayRecorder:
         now_snap = self.state.record_snapshot()
         left = now_snap["seq"] != seq or not now_snap["in_result"]
         self.state.end_result_hold(seq, RESULT_HOLD_LEFT if left and row["dj_power"] is None else 0.0)
+        # 履歴には今回の RATE も出るので、保留していたスコアを出してから足す
+        entry = history_entry(row)
+        if entry is not None:
+            self.state.add_history(seq, entry)
         if self.writer is not None:
             path = self.writer.append(row)
             if path is not None:

@@ -16,6 +16,7 @@ from .output.text import text_writer_loop
 from .overmax.client import EventLog, OvermaxClient
 from .overmax.launcher import OVERMAX_START_WAIT, start_overmax_if_needed
 from .paths import FROZEN, SCRIPT_DIR
+from .record.history import read_history
 from .record.recorder import PlayRecorder
 from .record.writer import PlayRecordWriter
 from .state import BridgeState
@@ -92,11 +93,13 @@ def main() -> int:
                 ocr_hint = "py -3 -m pip install -r requirements-ocr.txt で OCR が使えます"
         ocr_note = ("OCR 有効（スコア・判定数・DJ POWER も記録）" if reader is not None else
                     f"OCR 無効（{disabled_reason}）→ Overmax から取れる列だけ記録")
-    if not args.no_record or shot_dir is not None:
-        # --no-record でスクリーンショットだけ撮るときは OCR を使わない（NEW RECORD は Overmax の結果で判定する）
-        recorder = PlayRecorder(state, None if args.no_record else PlayRecordWriter(records_path), reader,
-                                args.ocr_window, disabled_reason or "disabled", SCRIPT_DIR / "ocr_failed", shot_dir)
-        threading.Thread(target=recorder.run, args=(stop,), daemon=True).start()
+    writer = PlayRecordWriter(records_path)
+    history = read_history([writer.path, writer.pending_path])
+    state.load_history(history)
+    # --no-record では保存も OCR もせず、履歴とスクリーンショットのためだけに動かす（NEW RECORD は Overmax の結果で判定する）
+    recorder = PlayRecorder(state, None if args.no_record else writer, reader,
+                            args.ocr_window, disabled_reason or "disabled", SCRIPT_DIR / "ocr_failed", shot_dir)
+    threading.Thread(target=recorder.run, args=(stop,), daemon=True).start()
 
     djclass_note = "無効（--no-djclass）"
     if not args.no_djclass:
@@ -126,6 +129,8 @@ def main() -> int:
         log(f"                         {ocr_note}")
         if ocr_hint:
             log(f"                         → {ocr_hint}")
+    if history:
+        log(f"  プレイ履歴           : {records_path.name} から過去のプレイ {len(history)} 件を読み込みました")
     if shot_dir is not None:
         log(f"  スクリーンショット   : {shot_dir.resolve()}  （NEW RECORD のリザルト画面）")
     log("  終了するには Ctrl+C")

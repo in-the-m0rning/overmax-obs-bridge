@@ -97,6 +97,34 @@
 }
 :root.theme-aero.theme-win9x .bar i.full + #power-pct { color: #000000; background: none; }
 
+/* 履歴: くぼんだ白い一覧。今回のプレイは、選択中の行の紺 */
+:root.theme-aero.theme-win9x #history { --fs-s: 15px; --fs-m: 17px; --fs-l: 24px; --fs-title: 22px; --fs-big: 26px; }
+:root.theme-aero.theme-win9x:has(#above) #history { --fs-s: 19px; --fs-m: 21px; --fs-l: 26px; --fs-title: 22px; --fs-big: 32px; }
+:root.theme-aero.theme-win9x #plays { border-radius: 0; background: #FFFFFF; box-shadow: var(--w-sink); }
+/* RATE の推移は、タスクマネージャーのグラフのような黒い地に緑の線 */
+:root.theme-aero:is(.theme-win9x, .theme-winxp) #graph { --g-line: #00D800; --g-now: #FFFF00; --g-bg: #000000; --g-grid: #005C2C; --g-text: #C0C0C0; border-radius: 0; }
+:root.theme-aero.theme-win9x #graph { box-shadow: var(--w-sink); }
+:root.theme-aero.theme-win9x #graph::after { content: ""; position: absolute; inset: 0; box-shadow: var(--w-sink); }
+:root.theme-aero.theme-win9x #graph svg { shape-rendering: crispEdges; }
+:root.theme-aero.theme-win9x .g-dot { rx: 0; }
+:root.theme-aero.theme-win9x .g-tick { font-size: 13px; font-weight: 400; }
+:root.theme-aero.theme-win9x:has(#above) .g-tick { font-size: 15px; }
+:root.theme-aero.theme-win9x:has(#above) #history.graph #plays { --fs-l: 24px; }
+/* 文字の幅が他のテーマと違うので、日時と RATE の幅を詰めて「PERFECT PLAY」と「NEW」の間を空ける */
+:root.theme-aero:is(.theme-win9x, .theme-winxp) #history.graph .p-row .p-time { min-width: 5.5em; }
+:root.theme-aero.theme-win9x #history.graph .p-row .p-rate { min-width: 3.75em; }
+:root.theme-aero.theme-win9x .p-name { filter: var(--dot); }
+:root.theme-aero.theme-win9x .p-row:nth-child(even) { background: none; }
+:root.theme-aero.theme-win9x .p-row.now { border-radius: 0; background: #000080; box-shadow: none; color: #FFFFFF; }
+:root.theme-aero.theme-win9x :is(.p-time, .p-name, .p-none, .p-note) { font-weight: 400; letter-spacing: 0; }
+:root.theme-aero.theme-win9x :is(.p-mode, .p-diff, .p-label, .p-rate, .p-new, .p-head .p-name) { font-weight: 400; letter-spacing: 1px; text-shadow: 1px 0 currentColor; }
+:root.theme-aero.theme-win9x :is(.p-mode, .p-diff[data-diff]) {
+  border-radius: 0; background-image: none;
+  box-shadow: inset -1px -1px 0 color-mix(in srgb, var(--c), #000 55%), inset 1px 1px 0 color-mix(in srgb, var(--c), #fff 60%);
+}
+:root.theme-aero.theme-win9x .p-diff:not([data-diff]) { border: 0; border-radius: 0; background: #C0C0C0; color: #000000; box-shadow: inset -1px -1px 0 #808080, inset 1px 1px 0 #FFFFFF; }
+:root.theme-aero.theme-win9x .p-new { border-radius: 0; background: #FFFF00; box-shadow: inset 0 0 0 1px #000000; color: #000000; }
+
 /* DJ CLASS: 黒い表示部（CD プレーヤーの時間表示のような液晶）と、白い入力欄の DJ POWER */
 :root.theme-aero.theme-win9x #body::before, :root.theme-aero.theme-win9x .board { border-radius: 0; background: #000000; box-shadow: var(--w-sink); }
 :root.theme-aero.theme-win9x #src { color: #00FF00; }
@@ -151,6 +179,19 @@
 :root.theme-aero.theme-winxp .bar i.full { background: linear-gradient(180deg, #FFF0B8 0, #FFD44E 28%, #F5B400 50%, #FFC528 72%, #FFE79A 100%); }
 :root.theme-aero.theme-winxp #power-pct { color: #000000; }
 
+/* 履歴: 白い一覧。今回のプレイは、選択中の行の青。曲名の 24px は、MS UI ゴシックが太字になる（ドットの字形を使わない）大きさ */
+:root.theme-aero.theme-winxp:not(:has(#above)) #history { --fs-title: 24px; }
+:root.theme-aero.theme-winxp #plays { border-radius: 0; background: #FFFFFF; box-shadow: inset 0 0 0 1px #7F9DB9; }
+:root.theme-aero.theme-winxp #graph { box-shadow: 0 0 0 1px #7F9DB9; margin: 1px; }
+:root.theme-aero.theme-winxp .p-row:nth-child(even) { background: #F3F2E9; }
+:root.theme-aero.theme-winxp .p-row.now { border-radius: 0; background: #316AC5; box-shadow: none; color: #FFFFFF; }
+:root.theme-aero.theme-winxp :is(.p-time, .p-row .p-name, .p-none) { font-weight: 400; }
+:root.theme-aero.theme-winxp :is(.p-mode, .p-diff[data-diff]) {
+  border-radius: 3px;
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 45%) 0, var(--c) 58%, color-mix(in srgb, var(--c), #000 18%) 100%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c), #000 50%);
+}
+
 /* DJ CLASS: スタートメニューのような青い板と、白い入力欄の DJ POWER */
 :root.theme-aero.theme-winxp #body::before, :root.theme-aero.theme-winxp .board {
   border-radius: 5px;
@@ -180,6 +221,17 @@
 :root.theme-aero.theme-winvista #diff:not([data-diff]) { color: #0A2238; text-shadow: none; }
 :root.theme-aero.theme-winvista .bar { border-radius: 3px; box-shadow: inset 0 0 0 1px #00161E, inset 0 2px 3px rgba(4, 30, 54, .30), 0 0 0 1px rgba(200, 245, 245, .30); }
 :root.theme-aero.theme-winvista #power-pct { color: #0A2238; }
+
+/* 履歴: 暗いガラスの板。今回のプレイは、選択中の行の青緑の光 */
+:root.theme-aero.theme-winvista #plays { background: rgba(0, 14, 20, .58); box-shadow: inset 0 0 0 1px rgba(0, 8, 12, .95), inset 0 0 0 2px rgba(200, 245, 245, .16), 0 0 0 1px rgba(200, 245, 245, .22); }
+:root.theme-aero.theme-winvista #graph { --g-line: #46C4B0; --g-now: #FFA63D; --g-bg: #0A2026; --g-grid: #24444A; --g-text: #C6E9EA; box-shadow: 0 0 0 1px rgba(0, 8, 12, .95), 0 0 0 2px rgba(200, 245, 245, .22); margin: 1px; }
+:root.theme-aero.theme-winvista .p-row:nth-child(even) { background: rgba(160, 235, 230, .08); }
+:root.theme-aero.theme-winvista .p-row.now {
+  background: linear-gradient(180deg, rgba(130, 235, 215, .55) 0, rgba(40, 150, 135, .62) 48%, rgba(12, 105, 95, .70) 50%, rgba(50, 175, 155, .66) 100%);
+  box-shadow: inset 0 0 0 1px rgba(190, 255, 240, .60);
+}
+:root.theme-aero.theme-winvista :is(.p-time, .p-name, .p-label, .p-rate, .p-note, .p-none) { text-shadow: 0 1px 2px rgba(0, 12, 18, .90), 0 0 5px rgba(0, 12, 18, .55); }
+:root.theme-aero.theme-winvista .p-diff:not([data-diff]) { color: #0A2238; }
 
 /* DJ CLASS */
 :root.theme-aero.theme-winvista #body::before, :root.theme-aero.theme-winvista .board {

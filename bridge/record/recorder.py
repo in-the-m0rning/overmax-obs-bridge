@@ -44,10 +44,15 @@ class PlayRecorder:
     """リザルト画面に入るたびに、画面を OCR して 1 プレイ分の記録を CSV に追記し、
     NEW RECORD ならそのリザルト画面のスクリーンショットを保存するスレッド"""
 
-    FIRST_DELAY = 3.0   # リザルト画面に入ってから最初に撮るまでの待ち（秒）
-    INTERVAL = 0.5      # 撮り直しの間隔（カウントアップ演出が終わるのを待つため、数字が止まったと確かめられるまで撮る）
-    STILL_WAIT = 2.0    # 最初に撮ってから、判定欄が出て数字が止まるのをこの秒数まで待つ。過ぎたら待たずに毎回読む（背景の演出などで画素が揺れ続けるとき）
+    FIRST_DELAY = 1.0   # リザルト画面に入ってから最初に撮るまでの待ち（秒）
+    INTERVAL = 0.25     # 撮り直しの間隔（カウントアップ演出が終わるのを待つため、数字が止まったと確かめられるまで撮る）
+    STILL_WAIT = 4.0    # 最初に撮ってから、判定欄が出て数字が止まるのをこの秒数まで待つ。過ぎたら待たずに毎回読む（背景の演出などで画素が揺れ続けるとき）
+    CHECK_WAIT = 1.0    # 読んだ画面を撮ってから、変わっていないかを確かめる（変わっていれば読み直す）画面を撮るまでの間隔。
+                        # 短くしすぎると、遅れて動き出す数字を確定してしまう
+    LATE_WAIT = 6.0     # 出ているはずの DJ POWER などが読めない・RATE や SCORE が判定数と合わないときは、演出の途中かもしれないので、
+                        # リザルト画面に入ってからこの秒数までは確定しない
     BLIND_WAIT = 12.0   # リザルト画面に入ってからこの秒数を過ぎたら、判定欄が見えているときだけ読む（報酬の画面などを何度も読まない）
+    BLIND_INTERVAL = 2.0  # 判定欄が見えないまま読むときの間隔（読めないことが多いので、CPU を使いすぎないよう間を空ける）
     CONFIRM_WAIT = 8.0  # 検証に 1 回通ったあと、この秒数で確かめきれなければ、その値を使う
     MAX_WAIT = 60.0     # 1 回も読めないまま、この秒数を過ぎたら諦める。報酬の画面（GOT REWARDS）は閉じるまで判定欄が見えないので長くする
     FAILED_KEEP = 30    # 読み取りに失敗したときの画像を残す枚数
@@ -101,13 +106,16 @@ class PlayRecorder:
         candidate_key = None
         confirmed: Optional[Tuple[Dict[str, Any], str]] = None
         overmax_sig, overmax_since = None, 0.0
-        # OCR は 1 回に CPU を数秒使うので、結果の変わらない読み取りはしない（CPU 使用率がリザルト画面で跳ね上がっていた）:
+        # OCR は 1 回に CPU を 1〜2 秒使うので、結果の変わらない読み取りはしない（CPU 使用率がリザルト画面で跳ね上がっていた）:
         # ・判定欄が出て数字が止まる（前に撮った画面と STILL_BOXES の画素が同じになる）までは、演出の途中なので読まない
         # ・前回の読み取りから、読んだ範囲の画素が変わっていなければ読み直さない。前回が検証に通っていれば、
         #   同じ値を 2 回続けて読めたのと同じなので確定し、通っていなければ同じ失敗になるので画面が変わるまで待つ
+        # ・読み直すときも、画素が変わった範囲だけを読む（read_result の prev）
         prev_img = None
-        read_img, read_boxes, read_ok = None, [], False  # 最後に OCR した画面・読んだ範囲・検証に通ったか
-        reads = 0
+        read_img, read_boxes, read_ok = None, [], False  # 最後に OCR した画面・変わっていないかを見る範囲・検証に通ったか
+        prev_reading: Optional[Dict[str, Any]] = None  # 最後の読み取り結果
+        settled = False  # 最後の読み取りに、演出の途中を疑うところ（LATE_WAIT）が無いか
+        reads, read_at, first_read = 0, 0.0, 0.0
         candidate_at: Optional[float] = None  # 最初に検証に通った時刻
         stop.wait(self.FIRST_DELAY)
         first_shot = time.time()
@@ -117,6 +125,7 @@ class PlayRecorder:
                 break  # リザルト画面を抜けた（次のプレイが始まった）
             last_snap = snap
             if self.reader is not None:
+                shot_at = time.time()
                 try:
                     img = capture_game(self.window_title)
                 except Exception as e:  # noqa: BLE001
@@ -125,7 +134,7 @@ class PlayRecorder:
                     if last_img is None:
                         last_img = img
                     if read_img is not None and regions_unchanged(read_img, img, read_boxes):
-                        if read_ok:
+                        if read_ok and (settled or time.time() - started >= self.LATE_WAIT):
                             confirmed = candidate
                             break
                         do_read = False
@@ -135,22 +144,28 @@ class PlayRecorder:
                             do_read = (prev_img is not None and regions_unchanged(prev_img, img, STILL_BOXES)
                                        and judge_panel_visible(img))
                         else:
-                            do_read = now - started < self.BLIND_WAIT or judge_panel_visible(img)
+                            do_read = judge_panel_visible(img) or (
+                                now - started < self.BLIND_WAIT and now - read_at >= self.BLIND_INTERVAL)
                     prev_img = img
                     if do_read:
                         last_img = img  # 読めなかったときに残すのは、最後に読んだ画面
-                        reads += 1
+                        reads, read_at, first_read = reads + 1, shot_at, first_read or shot_at
                         read_img, read_boxes, read_ok = None, [], False
                         try:
-                            reading = self.reader.read_result(img)
+                            reading = prev_reading = self.reader.read_result(img, prev_reading)
                             ok, status, rec = reconcile(
                                 reading, (snap["result"] or {}).get("rate"))
                             # 読めなかったときは、見出しを探す範囲（光の演出で隠れることがある）が変わっても読み直す
                             complete = rec is not None and rec["best_combo"] is not None
                             read_img = img
-                            read_boxes = reading["read_boxes"] + ([] if complete else [RING_AREA])
+                            if not complete:
+                                read_boxes = reading["read_boxes"] + [RING_AREA]
+                            elif "inferred" in status:  # リングの周りの数字から補った値がある
+                                read_boxes = reading["read_boxes"]
+                            else:  # 突き合わせは済んだので、リングの周りの数字に光る星が重なっただけなら読み直さない
+                                read_boxes = reading["value_boxes"]
                         except Exception as e:  # noqa: BLE001
-                            ok, status, rec = False, f"failed:{type(e).__name__}:{e}", None
+                            ok, status, rec, prev_reading = False, f"failed:{type(e).__name__}:{e}", None, None
                         last_status = status
                         if ok and rec is not None and rec["best_combo"] is None:
                             # BEST COMBO だけ読めていない。確定せずに CONFIRM_WAIT まで読み直し、
@@ -161,8 +176,11 @@ class PlayRecorder:
                             candidate_at = candidate_at or time.time()
                         elif ok and rec is not None:  # rec が None になるのは ok が False のときだけ
                             read_ok = True
+                            # DJ POWER は、RATE が MIN_VALID_RATE 未満なら画面に出ない
+                            settled = status.startswith("ok") and (rec["rate"] < MIN_VALID_RATE or (
+                                rec["dj_power"] is not None and rec["dj_class_point"] is not None))
                             key = stable_key(rec)
-                            if key == candidate_key:
+                            if key == candidate_key and (settled or time.time() - started >= self.LATE_WAIT):
                                 confirmed = (rec, status)
                                 break
                             candidate, candidate_key = (rec, status), key
@@ -180,8 +198,11 @@ class PlayRecorder:
             if time.time() - started > self.MAX_WAIT or (
                     candidate_at is not None and time.time() - candidate_at > self.CONFIRM_WAIT):
                 break
-            stop.wait(self.INTERVAL)
-        ocr_note = f"OCR {reads} 回・{time.time() - started:.1f} 秒" if self.reader is not None else ""
+            stop.wait(max(self.INTERVAL, read_at + self.CHECK_WAIT - time.time()))
+        ocr_note = ""
+        if self.reader is not None:
+            ocr_note = (f"数字が止まるまで {first_read - started:.1f} 秒・" if reads else "") + (
+                f"OCR {reads} 回・合計 {time.time() - started:.1f} 秒")
 
         snap = self.state.record_snapshot()  # 読み取っている間に届いた結果（is_pb など）も使う
         if snap["seq"] == seq and snap["in_result"]:
@@ -192,7 +213,8 @@ class PlayRecorder:
         chosen = confirmed or candidate
         if chosen:
             self._show_ocr_result(seq, snap, *chosen)
-            for _ in range(10):
+            # RATE が MIN_VALID_RATE 未満の結果は届かないので待たない
+            for _ in range(10 if chosen[0]["rate"] >= MIN_VALID_RATE else 0):
                 snap = self.state.record_snapshot()
                 if snap["seq"] != seq or not snap["in_result"] or snap["overmax_result"] or stop.is_set():
                     break

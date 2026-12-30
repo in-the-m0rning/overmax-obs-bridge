@@ -19,7 +19,7 @@ PLAY_SCENES = ("Gameplay", "Paused")
 # 選曲画面のまま OBS やブラウザを操作しているだけでプレイ中になってしまう。そのため既定では使わない
 DEFAULT_SELECT_GRACE = 0.0
 # NEW RECORD のスコアは、譜面の DJ POWER が分かるまで見せずに待ち、同時に表示する（OCR と V-Archive の設定があるとき）。
-# DJ POWER は OCR で読むので、Overmax から届くスコアより 5〜6 秒ほど遅れて分かるため
+# DJ POWER は OCR で読むので、Overmax から届くスコアより数秒遅れて分かるため
 RESULT_HOLD_MAX = 10.0   # この秒数を過ぎたら、DJ POWER を待たずにスコアを出す
 RESULT_HOLD_LEFT = 5.0   # DJ POWER を読めないままリザルト画面を抜けたとき、V-Archive から取れるのを待つ秒数
 

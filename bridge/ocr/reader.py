@@ -14,14 +14,16 @@ BEST COMBO・DJ POWER などを読み取り、画面上の重複する値で検�
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import threading
 from collections import Counter
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
 from .layout import (GAIN, GAIN_ARROW_TOL, JUDGE_LABELS, NEW_RECORD_BAND, NEW_RECORD_RATIO, REF_H, REF_W,
                      RING_AREA, RING_BREAK_PAD, RING_DIGIT_PAD, RING_DIGIT_SAT, RING_LABELS, RING_NUMBER_PAD,
-                     RING_NUMBER_TOP, ROI, judge_box)
+                     RING_NUMBER_TOP, ROI, judge_box, regions_unchanged)
 
 # JUDGE_LABELS と同じ順の、RATE の重み
 JUDGE_WEIGHTS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 1, 0]
@@ -33,6 +35,12 @@ VARIANTS = ((4, "rgb"), (3, "rgb"), (4, "max_inv"))
 # リザルト画面で読むたびに CPU 使用率が 100% に張り付いていた（4 コアの計測で 1 回の読み取りに CPU 3.4 秒。1 スレッドなら 1.9 秒）。
 # 1 にすると推論は呼んだスレッドの上だけで動く
 OCR_THREADS = 1
+# 同時に読む数。1 回の読み取りは数字 23 か所と見出しの検出で CPU を 1.6 秒使い、1 つずつだとそのまま 1.6 秒かかる。
+# 同時に読んでも CPU を使う量の合計は変わらない。ゲームや配信ソフトの邪魔をしないよう論理コア数の 4 分の 1 までにし、
+# 見出しの検出（0.55 秒。分けられない）より短くはならないので 3 で止める
+OCR_WORKERS = max(1, min(3, (os.cpu_count() or 1) // 4))
+
+Box = Tuple[int, int, int, int]
 
 _ZERO_LIKE = "。oO〇○Ｏ"  # 0 が丸（。）などに誤認識されることがある
 _PERIOD_LIKE = "。．"
@@ -74,7 +82,8 @@ def available() -> Tuple[bool, str]:
 class ResultReader:
     def __init__(self) -> None:
         self._engine = None
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # エンジンを二重に作らないためのロック。文字の読み取りは複数のスレッドから同時に呼んでよい
+        self._pool = ThreadPoolExecutor(OCR_WORKERS, thread_name_prefix="ocr")
 
     def warmup(self) -> None:
         """初回の読み取りが遅くならないよう、モデルを先に読み込んでおく"""
@@ -91,9 +100,7 @@ class ResultReader:
             return self._engine
 
     def _recognize(self, arr) -> str:
-        engine = self._get_engine()
-        with self._lock:
-            res, _ = engine(arr, use_det=False, use_cls=False, use_rec=True)
+        res, _ = self._get_engine()(arr, use_det=False, use_cls=False, use_rec=True)
         return res[0][0] if res else ""
 
     def _read_field(self, im, box: Tuple[int, int, int, int], kind: str) -> Optional[str]:
@@ -128,12 +135,11 @@ class ResultReader:
         return next(t for t in order if votes[t] == top)  # 同数なら先に読めた方（最も素直な前処理）
 
     def _find_ring_labels(self, im) -> Dict[str, Tuple[int, int, int, int]]:
-        """リングの周りの見出しを文字検出で探し、{キー: 見出しの枠（1920x1080 基準）} を返す"""
+        """リングの周りの見出しを文字検出で探し、{キー: 見出しの枠（1920x1080 基準）} を返す。
+        文字検出（use_det）はエンジンの中に状態を持つので、同時に 2 つ以上動かさないこと"""
         import numpy as np
         x0, y0 = RING_AREA[0], RING_AREA[1]
-        engine = self._get_engine()
-        with self._lock:
-            res, _ = engine(np.array(im.crop(RING_AREA)), use_det=True, use_cls=False, use_rec=True)
+        res, _ = self._get_engine()(np.array(im.crop(RING_AREA)), use_det=True, use_cls=False, use_rec=True)
         found: Dict[str, Tuple[float, Tuple[int, int, int, int]]] = {}
         for box, text, score in res or []:
             t = re.sub(r"\s", "", str(text)).upper()
@@ -190,9 +196,12 @@ class ResultReader:
         orange = (r > 200) & (g > 80) & (g < 210) & (b < 90)
         return float(orange.mean()) >= NEW_RECORD_RATIO
 
-    def read_result(self, im) -> Dict[str, Any]:
-        """リザルト画面の画像から数値を読む。読めなかった項目は None"""
+    def read_result(self, im, prev: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """リザルト画面の画像から数値を読む。読めなかった項目は None。
+        prev に前回の戻り値を渡すと、そのとき読んだ画面から画素が変わっていない範囲は、読み直さずに前回の値を使う"""
         from PIL import Image
+        im.load()  # 複数のスレッドから切り出すので、先に読み込んでおく
+        shot = im  # 前回の画面と比べるための、大きさを変える前の画面
         if im.size != (REF_W, REF_H):
             if abs(im.width / im.height - REF_W / REF_H) > 0.02:
                 raise ValueError(f"画面の縦横比が 16:9 ではありません（{im.width}x{im.height}）")
@@ -204,51 +213,82 @@ class ResultReader:
         def to_float(s: Optional[str]) -> Optional[float]:
             return float(s) if s is not None else None
 
-        boxes: List[Tuple[int, int, int, int]] = []  # 数字を読んだ範囲（1920x1080 基準）
+        # 読んだ範囲（1920x1080 基準）と種類 → (文字, その文字を読んだ画面)。使い回した値は、元の画面をそのまま引き継ぐ
+        # （直前の画面と比べ続けると、少しずつ変わったときに気づけない）
+        old: Dict[Tuple[Box, str], Tuple[Optional[str], Any]] = prev["fields"] if prev else {}
+        fields: Dict[Tuple[Box, str], Tuple[Optional[str], Any]] = {}
+        tasks: Dict[Tuple[Box, str], "Future[Optional[str]]"] = {}
+        empty: List[Box] = []  # 数字が見つからず、読まなかった範囲
 
-        def field(box: Tuple[int, int, int, int], kind: str) -> Optional[str]:
-            boxes.append(box)
-            return self._read_field(im, box, kind)
+        def start(box: Box, kind: str) -> Tuple[Box, str]:
+            """読み取りを始める（終わるのは待たない）。戻り値を text に渡すと、読めた文字になる"""
+            key = (box, kind)
+            if key in old and regions_unchanged(old[key][1], shot, [box]):
+                fields[key] = old[key]
+            else:
+                tasks[key] = self._pool.submit(self._read_field, im, box, kind)
+            return key
 
-        judge = [to_int(field(judge_box(i), "count")) for i in range(len(JUDGE_LABELS))]
-        labels = self._find_ring_labels(im)
+        def text(key: Optional[Tuple[Box, str]]) -> Optional[str]:
+            if key is None:
+                return None
+            if key not in fields:
+                fields[key] = (tasks[key].result(), shot)
+            return fields[key][0]
 
-        def ring(key: str) -> Optional[int]:
-            # 見出しが見つからなければ None（決まった位置を読むと、別の見出しの数字を拾ってしまうことがある）
-            return to_int(field(self._number_above(im, labels[key], key), "count")) if key in labels else None
+        # 見出しの検出が一番長くかかるので、先に始める。見出しは動かないので、全部見つかっていて変わっていなければ探し直さない
+        label_task: Optional["Future[Dict[str, Box]]"] = None
+        labels: Dict[str, Box] = prev["labels"][0] if prev else {}
+        labels_shot = prev["labels"][1] if prev else None
+        if len(labels) < len(RING_LABELS) or not regions_unchanged(labels_shot, shot, list(labels.values())):
+            label_task = self._pool.submit(self._find_ring_labels, im)
 
         # プレイ前の自己ベストとの差は、更新したときだけ読む
         new_record = self._band_is_new_record(im)
 
-        def gain(key: str, kind: str) -> Optional[str]:
+        def start_gain(key: str, kind: str) -> Optional[Tuple[Box, str]]:
             if not new_record:
                 return None
             box = self._gain_digits(im, *GAIN[key])
             if box is None:
-                boxes.append(GAIN[key][0])  # ▲ があとから出たら読み直す
+                empty.append(GAIN[key][0])  # ▲ があとから出たら読み直す
                 return None
-            return field(box, kind)
+            return start(box, kind)
 
-        best_combo = ring("best_combo")
+        judge = [start(judge_box(i), "count") for i in range(len(JUDGE_LABELS))]
+        rate, score = start(ROI["rate"], "rate"), start(ROI["score"], "score")
+        dj_power, dj_class_point = start(ROI["dj_power"], "dj_power"), start(ROI["dj_class_point"], "dj_class_point")
+        speed = start(ROI["speed"], "speed")
+        rate_gain, score_gain = start_gain("rate_gain", "rate"), start_gain("score_gain", "score")
+
+        if label_task is not None:
+            labels, labels_shot = label_task.result(), shot
+        # 見出しが見つからない値は None（決まった位置を読むと、別の見出しの数字を拾ってしまうことがある）
+        ring = {key: start(self._number_above(im, label, key), "count") for key, label in labels.items()}
+        best_combo = to_int(text(ring.get("best_combo")))
         if best_combo is None:
-            best_combo = to_int(field(ROI["best_combo"], "count"))
-        return {
-            "judge": judge,
-            "ring_max100": ring("ring_max100"),
-            "ring_max1_90": ring("ring_max1_90"),
-            "ring_break": ring("ring_break"),
+            best_combo = to_int(text(start(ROI["best_combo"], "count")))
+        reading = {
+            "judge": [to_int(text(key)) for key in judge],
+            "ring_max100": to_int(text(ring.get("ring_max100"))),
+            "ring_max1_90": to_int(text(ring.get("ring_max1_90"))),
+            "ring_break": to_int(text(ring.get("ring_break"))),
             "best_combo": best_combo,
-            "rate": to_float(field(ROI["rate"], "rate")),
-            "score": to_int(field(ROI["score"], "score")),
-            "dj_power": to_float(field(ROI["dj_power"], "dj_power")),
-            "dj_class_point": to_float(field(ROI["dj_class_point"], "dj_class_point")),
-            "speed": to_float(field(ROI["speed"], "speed")),
+            "rate": to_float(text(rate)),
+            "score": to_int(text(score)),
+            "dj_power": to_float(text(dj_power)),
+            "dj_class_point": to_float(text(dj_class_point)),
+            "speed": to_float(text(speed)),
             "new_record_band": new_record,
-            "rate_gain": to_float(gain("rate_gain", "rate")),
-            "score_gain": to_int(gain("score_gain", "score")),
-            # regions_unchanged で、次に撮った画面の数字が変わっていないか（読み直す必要があるか）を確かめるのに使う
-            "read_boxes": boxes,
+            "rate_gain": to_float(text(rate_gain)),
+            "score_gain": to_int(text(score_gain)),
         }
+        # 次に撮った画面で、数字が変わっていないか（読み直す必要があるか）を regions_unchanged で確かめるための範囲。
+        # value_boxes は、突き合わせにだけ使うリングの周りの 3 つを除いた、記録する値の範囲
+        checks = {ring[key][0] for key in ("ring_max100", "ring_max1_90", "ring_break") if key in ring}
+        read_boxes = [box for box, _ in fields] + empty
+        return dict(reading, read_boxes=read_boxes, value_boxes=[box for box in read_boxes if box not in checks],
+                    fields=fields, labels=(labels, labels_shot))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

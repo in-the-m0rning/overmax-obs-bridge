@@ -6,8 +6,15 @@
 function watchState({ poll, render, lost }) {
   const RETRY_MS = 3000;  // WebSocket につなげなかったとき、次に試すまでの時間
   let lastVersion = -1, live = false, polling = false, socket = null, nextTry = 0;
+  let web = null;  // このページを読み込んだときの、HTML・CSS・JS の版
 
   function show(st) {
+    // OBS のソースは、更新するまで古いページのまま動き続ける。ブリッジが新しくなって中身が変わっていたら、ページごと読み直す
+    if (web === null) web = st.web_version;
+    if (st.web_version !== web) {
+      location.reload();
+      return;
+    }
     if (st.version === lastVersion) return;
     lastVersion = st.version;
     render(st);

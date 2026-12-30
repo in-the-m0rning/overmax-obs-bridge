@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..djclass import DJCLASS_TIERS
-from ..paths import SCRIPT_DIR, resource_file
+from ..paths import BUNDLE_DIR, SCRIPT_DIR, resource_file
 from ..state import BridgeState
 from .jacket import JacketStore, image_type
 from .websocket import serve_state
@@ -35,6 +36,18 @@ class BridgeServer(ThreadingHTTPServer):
         """OBS がソースを更新・終了して、応答の途中で接続を切るのは異常ではないので、エラーを出さない（既定では長いエラーがコンソールに出る）"""
         if not isinstance(sys.exc_info()[1], ConnectionError):
             super().handle_error(request, client_address)
+
+
+def web_version(html_path: Optional[Path]) -> str:
+    """配信する HTML・CSS・JS の中身から決まる値。ブリッジを新しくしたとき、開いたままの古いページが読み直す合図に使う（state.js）"""
+    digest = hashlib.sha1()
+    files = [resource_file(f"web/{name}") for name in sorted(p.name for p in (BUNDLE_DIR / "web").glob("*.*"))]
+    for file in files + ([html_path] if html_path else []):
+        try:
+            digest.update(file.read_bytes())
+        except OSError:
+            pass
+    return digest.hexdigest()[:12]
 
 
 def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketStore):

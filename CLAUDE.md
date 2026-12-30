@@ -49,6 +49,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
   - HTML には WebSocket（`/ws`、`bridge/output/websocket.py`）で `/state.json` と同じ内容を送る。受け取る処理は `web/state.js` の `watchState` で、`version` が変わったときだけ描画する。つながらないあいだは `/state.json` を約 400ms ごとにポーリングする（`poll` パラメータで変更可、最小 150）。イベントが届いてから表示まで約 20ms（実測。ポーリングだけのときは平均 200ms・最大 400ms）
   - SSE やロングポーリングに変えない。Chromium は同じホストへの HTTP 接続を 6 本に制限していて、12 ページで試すと SSE は 6 ページしかつながらなかった（WebSocket は全ページ）。OBS のブラウザソースも Chromium なので、ソースが多いと止まる
   - `BaseHTTPRequestHandler` は HTTP/1.0 で応答するので、WebSocket の応答（HTTP/1.1 101）だけは `send_response` を使わずに書いている
+  - `web_version`（配信する HTML・CSS・JS の中身のハッシュ。起動時に 1 回だけ計算）が、ページを読み込んだときの値から変わったら、`state.js` がページごと読み直す。OBS のソースは「更新」するまで古いページのまま動くので、exe を新しくしても、古い HTML の表示が残っていた（見出しは HISTORY なのに中身が曲情報、2026-12-30）。ブリッジを起動したまま `web/` を編集したときは変わらない（ソースの「更新」が必要）
   - テキストと `jacket.jpg` のスレッドも `wait_change` で待つ。書けなかった・取れなかったときだけ 0.2 秒ごとにやり直す
 - **Overmax との連携**: 接続先の解決・Overmax の起動・DLC の表示名・曲名の置き換え・楽曲情報の詳細は `.claude/rules/overmax.md` にある（`bridge/overmax/` などを扱うときに読み込まれる。読み込まれていなければ、編集の前に読む）
 - **設定ファイル `bridge.ini`**: `SCRIPT_DIR` に置く INI（`[bridge]` の `overmax_dir`）。`main()` は `--overmax-dir` が無いときだけ `load_bridge_config` で読み、`clean_overmax_dir` でフォルダのパスにそろえて `args.overmax_dir` に入れる（以降の処理は `args.overmax_dir` だけを見る）。ファイルが無ければひな形（`BRIDGE_CONFIG_TEMPLATE`）を作る。Windows のパスの `\` をそのまま書けるよう JSON にはせず、`%` を展開しないよう `interpolation=None` にしている。読み込みは起動時の 1 回だけ。PC ごとのパスを書くので `.gitignore` 済み

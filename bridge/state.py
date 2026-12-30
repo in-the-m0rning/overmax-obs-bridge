@@ -98,6 +98,7 @@ class BridgeState:
         self.session_history: List[Dict[str, Any]] = []  # このセッションの分
         self.chart_history: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}  # 譜面ごと。CSV にある過去の分も含む
         self._last_play_seq = 0  # session_history の最後のプレイの、リザルトの番号（result_seq）
+        self.web_version = ""  # 配信する HTML・CSS・JS の版（output/server.py の web_version。起動時に 1 回だけ決める）
         self.version = 0
         self.updated_ms = 0
 
@@ -593,6 +594,7 @@ class BridgeState:
                 },
                 "session": self._session_locked(),
                 "history": self._history_locked(),
+                "web_version": self.web_version,
                 "version": self.version,
                 "updated_ms": self.updated_ms,
             }

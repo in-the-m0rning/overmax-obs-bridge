@@ -11,7 +11,7 @@ from .config import BRIDGE_CONFIG_NAME, VARCHIVE_CONFIG_NAME, clean_overmax_dir,
 from .ocr.ocr_test import run_ocr_test
 from .ocr.reader import ResultReader, available as ocr_available
 from .output.jacket import JacketStore, jacket_file_loop
-from .output.server import BridgeServer, make_handler
+from .output.server import BridgeServer, make_handler, web_version
 from .output.text import text_writer_loop
 from .overmax.client import EventLog, OvermaxClient
 from .overmax.launcher import OVERMAX_START_WAIT, start_overmax_if_needed
@@ -46,9 +46,11 @@ def main() -> int:
     jackets = JacketStore(args.jacket_url, SCRIPT_DIR / "jacket_cache", SCRIPT_DIR / "jackets",
                           online=not args.no_jacket_download)
 
+    html_path = Path(args.html) if args.html else None
+    state.web_version = web_version(html_path)
+
     try:
-        httpd = BridgeServer(("127.0.0.1", args.port),
-                             make_handler(state, Path(args.html) if args.html else None, jackets))
+        httpd = BridgeServer(("127.0.0.1", args.port), make_handler(state, html_path, jackets))
     except OSError as e:
         log(f"ポート {args.port} を開けません: {e}")
         log("  → ブリッジがもう起動していないか確認してください。ほかのソフトが使っているときは、--port で別の番号を指定してください")

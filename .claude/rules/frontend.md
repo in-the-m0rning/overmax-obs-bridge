@@ -28,7 +28,7 @@ paths:
   - リングはゲームのリザルト画面と同じ描き方（実際のスクリーンショットで、角度と色を確認）: 12 時の位置から反時計回りに MAX 100%（`--ring-100-top` → `--ring-100-bottom` の縦のグラデーション）、MAX 1～90%（`--ring-1-90`。数字の色より濃い）の順で、BREAK の分は描かずに空ける。色は `colors.css`、円弧は JS の `arc()` が SVG の path で描く
   - `.stat`（NOTES）と `.board`（`#ring`・`#judge` の地）は、`djclass.html` の `#power` と `#body::before`（黒い板）に見た目をそろえ、`themes.css` では同じ規則にまとめて書いてある。片方だけを変えないこと
   - 欄の幅は、NOTES が 7 桁、RATE が 100.00%、MAX 100% の数（`judge=count`）が 7 桁、MAX 1～90% と BREAK の数が 6 桁まで収まる大きさ。「～」を半角の「~」にすると、MS UI ゴシック（win9x・winxp）では上付きに見える
-- **履歴**（`panel` の横・縦だけ。`st.history`）: 選曲中（`session`。1 件も無ければ出さない）とリザルト画面（`chart`）で、`body.hist` をつけて曲情報（横は `#jacket-box`・`#info`、縦は `#upper`・`#lower`）を隠し、`#history` を出す。`history=0` では出さず、リザルト画面では `result=0` でも出さない
+- **履歴**（`panel` の横・縦だけ。`st.history`）: 選曲中（`session`。1 件も無くても、見出しの HISTORY と中身がそろうよう、曲情報ではなく空の一覧と `.p-none` の文を出す）とリザルト画面（`chart`）で、`body.hist` をつけて曲情報（横は `#jacket-box`・`#info`、縦は `#upper`・`#lower`）を隠し、`#history` を出す。`history=0` では出さず、リザルト画面では `result=0` でも出さない
   - 隠れている間も `render` は曲情報を書き換え続ける。隠れた要素は幅が 0 で `fitTitle`・`fitChart` が正しく測れないので、`showHistory`（`hist` の付け外し）は必ずその前に呼ぶ
   - 行数は JS が `#plays` の高さと `--row` から決める（横は 5 行・4 行、縦は 6 行・5 行でちょうど収まる高さ）。HTML ごとに違うのは `#history` の大きさの変数だけで、`.p-…` の規則と JS は横と縦で同じ。クラス名は、`themes.css` が他のパネルで使う `.rate`・`.t` などと重ならないよう `p-` で始める
   - リザルト画面の上の段の RATE は `result` から出す。結果が届かないプレイ（80% 未満など）では、`current` の行（今回のプレイ）が履歴に入ってから、その値を出す

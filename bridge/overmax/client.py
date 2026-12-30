@@ -214,7 +214,7 @@ class OvermaxClient:
                 f"{' MAX COMBO' if result['is_max_combo'] else ''}"
                 f"{' → NEW RECORD' if result['is_pb'] else ''}（{reason}）")
 
-    def _apply_context(self, ctx: Dict[str, Any], announce: bool) -> None:
+    def _apply_context(self, ctx: Dict[str, Any], announce: bool, old: bool = False) -> None:
         in_result = self.state.in_result()
         with self._song_lock:
             song = self.build_song(ctx)
@@ -224,7 +224,7 @@ class OvermaxClient:
                 self._keep_previous_best(song)
             else:
                 song["best_known"] = True  # 選曲画面で読み取った値（0.00% は未プレイと分かっている）
-            self.state.set_song(song)
+            self.state.set_song(song, old)
         if announce and chart_key(song) != self._last_song_log:
             self._last_song_log = chart_key(song)
             log(f"楽曲: {song['title']} [{song['mode']} {song['diff']}"
@@ -243,7 +243,8 @@ class OvermaxClient:
             self.state.set_scene(str(payload.get("scene") or "Unknown"))
             ctx = payload.get("context")
             if isinstance(ctx, dict):
-                self._apply_context(ctx, announce=True)
+                # 画面をまだ一度も認識していなければ、前に選んでいた曲がそのまま届いただけかもしれない
+                self._apply_context(ctx, announce=True, old=self.state.display_scene == "Unknown")
         elif etype == "scene_detected":
             self.state.set_scene(str(payload.get("scene") or "Unknown"))
         elif etype == "song_detected":

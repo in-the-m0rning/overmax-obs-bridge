@@ -21,6 +21,9 @@ PLAY_SCENES = ("Gameplay", "Paused")
 # Overmax はゲームのウィンドウが非アクティブになると Unknown を送ってキャプチャを止めるので、有効にすると、
 # 選曲画面のまま OBS やブラウザを操作しているだけでプレイ中になってしまう。そのため既定では使わない
 DEFAULT_SELECT_GRACE = 0.0
+# 前回の曲しか分からないとき（BridgeState.song_old）は、プレイ画面がこの秒数続いたら本当のプレイとみなす
+# （ゲームの起動中の画面を Gameplay と誤認識するのは、実ログでは 2 秒だけ）
+PLAY_CONFIRM = 5.0
 # NEW RECORD のスコアは、譜面の DJ POWER が分かるまで見せずに待ち、同時に表示する（OCR と V-Archive の設定があるとき）。
 # DJ POWER は OCR で読むので、Overmax から届くスコアより数秒遅れて分かるため
 RESULT_HOLD_MAX = 10.0   # この秒数を過ぎたら、DJ POWER を待たずにスコアを出す
@@ -57,6 +60,8 @@ class BridgeState:
         # 見出し用の大まかな状態: select（選曲中）/ play（プレイ中）/ result / unknown
         self.phase = "unknown"
         self.song: Optional[Dict[str, Any]] = None
+        # song が、Overmax に接続したときに届いた前回の曲のままか（画面をまだ認識していないので、今の曲とは限らない）
+        self.song_old = False
         self.result: Optional[Dict[str, Any]] = None
         self._result_from_ocr = False  # result が Overmax からではなく OCR の値か（record_ocr_result）
         # プレイ開始時点の自己ベスト（リザルトで NEW RECORD を判定する基準）
@@ -143,6 +148,8 @@ class BridgeState:
                         self.result_entered_ms = int(time.time() * 1000)
                         self._result_cond.notify_all()
                     self.display_scene = scene
+                    if scene not in PLAY_SCENES:
+                        self.song_old = False
                 self._update_phase_locked()
                 self._touch()
 
@@ -152,8 +159,9 @@ class BridgeState:
         if self.scene in SELECT_SCENES:
             return "select"
         # Overmax はゲームの起動中の画面を 2 秒ほど Gameplay と誤認識することがあり（実ログで 3 回）、最後に認識できた画面を保つので、
-        # 選曲画面に入るまでプレイ中の表示が続いてしまう。曲が届いていなければ、プレイ中とみなさない（実際のプレイでは必ず先に届いている）
-        playing = "play" if self.song else "unknown"
+        # 選曲画面に入るまでプレイ中の表示が続いてしまう。曲が届いていなければ、プレイ中とみなさない（実際のプレイでは必ず先に届いている）。
+        # 接続したときに届いた前回の曲しか無いときも同じ
+        playing = "play" if self.song and not self.song_old else "unknown"
         if self.scene in PLAY_SCENES:
             return playing
         # Unknown: ゲームのウィンドウが非アクティブなだけのことが多いので、最後に認識できた画面のままとみなす。
@@ -167,6 +175,9 @@ class BridgeState:
         return "unknown"
 
     def _update_phase_locked(self) -> bool:
+        # プレイ中にブリッジを起動したときは、選曲画面を見ていなくても、プレイ画面が続いていれば本当のプレイとみなす
+        if self.song_old and self.scene in PLAY_SCENES and self._now() - self.scene_since >= PLAY_CONFIRM:
+            self.song_old = False
         phase = self._compute_phase()
         if phase == self.phase:
             return False
@@ -427,8 +438,10 @@ class BridgeState:
         with self._lock:
             return dict(self.song) if self.song else None
 
-    def set_song(self, song: Dict[str, Any]) -> None:
+    def set_song(self, song: Dict[str, Any], old: bool = False) -> None:
+        """old は、Overmax に接続したときに届いた、今の曲とは限らない曲のとき True"""
         with self._lock:
+            self.song_old = old
             prev = self.song
             same_chart = prev is not None and all(
                 prev.get(k) == song.get(k) for k in ("song_id", "mode", "diff")

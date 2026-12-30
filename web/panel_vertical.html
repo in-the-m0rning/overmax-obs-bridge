@@ -32,7 +32,7 @@
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
     theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
 
-  選曲中は、曲情報の代わりに、ブリッジを起動してからプレイした譜面の一覧を出します（まだ 1 回もプレイしていなければ曲情報のまま）。
+  選曲中は、曲情報の代わりに、ブリッジを起動してからプレイした譜面の一覧を出します（まだ 1 回もプレイしていなければ、その旨だけを出します）。
   リザルト画面では、曲名と今回の RATE の下に、その譜面のプレイ記録（play_records.csv にある過去の分も）を新しい順に出します。
   2 件以上あれば、右に RATE の推移のグラフ（最新の 20 件。右端が最新で、今回のプレイは色の違う大きい点）も出ます。
 
@@ -685,7 +685,7 @@
       const none = document.createElement("div");
       none.className = "p-none";
       list.append(none);
-      setLabel(none, "この譜面のプレイ記録はまだありません");
+      setLabel(none, view === "session" ? "このセッションのプレイはまだありません" : "この譜面のプレイ記録はまだありません");
     }
   }
 
@@ -694,7 +694,7 @@
     // 選曲中かどうかはブリッジの phase で判断する。まだ画面を認識していない・曲が届いていない（unknown）ときも、プレイ中とは限らないので選曲中とみなす
     const choosing = st.phase === "select" || st.phase === "unknown";
     const past = (opt.history && st.history) || { session: [], chart: [] };
-    const listSession = choosing && past.session.length > 0;  // まだプレイしていなければ、選曲中も曲情報を出す
+    const listSession = choosing && opt.history;  // まだプレイしていなくても、曲情報（プレイ中と同じ内容）ではなく空の一覧を出す
     const sceneTag = choosing ? "HISTORY" : "NOW PLAYING";
     setStatus(!st.connected ? "Overmax 未接続" : (!s ? "楽曲を検出待ち" : ""));
 
@@ -797,6 +797,7 @@
     historyKey = "";
     showHistory(...historyArgs);
   });
+  if (opt.history) showHistory("session", [], null);  // 最初の状態が届くまでも、見出し（HISTORY）と中身をそろえておく
   watchState({ poll: opt.poll, render, lost: () => setStatus("ブリッジに接続できません") });
 })();
 </script>

@@ -3,7 +3,7 @@ name: exe のリリース
 
 on:
   push:
-    branches: [main, claude/determined-goldberg-xlu95m]
+    branches: [main]
     # exe の中身に関わるファイルだけ。exe に入れるファイルを増やしたら、ここにも足す
     paths:
       - overmax_obs_bridge.py

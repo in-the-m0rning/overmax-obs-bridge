@@ -26,6 +26,9 @@ class BridgeServer(ThreadingHTTPServer):
 
     allow_reuse_address = os.name != "nt"
     daemon_threads = True
+    # 既定の 5 では、いくつものソースが同時に読みにきたとき（履歴のジャケットは行数の分だけ同時に来る）に接続待ちがあふれ、
+    # Windows では接続のやり直しで 0.5〜1.5 秒遅れる（実測: 同時 12〜24 接続。64 なら遅れない）
+    request_queue_size = 64
 
     def handle_error(self, request, client_address) -> None:
         """OBS がソースを更新・終了して、応答の途中で接続を切るのは異常ではないので、エラーを出さない（既定では長いエラーがコンソールに出る）"""

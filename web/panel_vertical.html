@@ -15,7 +15,7 @@
     ・残りの 300px … パネル本体（不透明。背景画像の [楽曲タイトル] などの仮テキストを隠す）
   パネルの中は、上の段にジャケット（168 × 168）と曲情報（ボタン数・難易度・レベルまで）、下の段の右端に BEST 欄。
   varchive.json を設定すると（djclass.html と共通）、BEST 欄の左に、その譜面の自己ベストの DJ POWER が出ます。
-  見出しタグ（CHOOSING / NOW PLAYING / RESULT / NEW RECORD!）は、見出しレイヤーのタグと同じ位置・大きさで描きます。
+  見出しタグ（HISTORY / CHOOSING / NOW PLAYING / RESULT / NEW RECORD!）は、見出しレイヤーのタグと同じ位置・大きさで描きます。
   枠の左右と下の線、色付きの影は背景画像側のものがそのまま見えます。
 
   URL パラメータ（panel と同じ）
@@ -219,6 +219,8 @@
   .p-row.now { background: var(--accent); color: var(--ink); }
   .p-time { flex: 0 0 auto; min-width: 2.8em; font-size: var(--fs-s); font-weight: 500; color: var(--sub); }
   .p-row.now .p-time { color: inherit; }
+  .p-jacket { flex: 0 0 auto; width: calc(var(--row) - 4px); height: calc(var(--row) - 4px); background: var(--well); overflow: hidden; }
+  .p-jacket img { display: block; width: 100%; height: 100%; object-fit: cover; }
   #plays[data-view="chart"] .p-time { min-width: 5.9em; }  /* 日付と時刻。年を出す行とも RATE の位置をそろえる */
   .p-mode, .p-diff {
     flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; height: var(--badge); box-sizing: border-box; padding: 0 .4em;
@@ -362,6 +364,7 @@
   :root.theme-aero .p-row { margin: 0 2px; padding: 0 8px; }
   :root.theme-aero .p-row:nth-child(even) { background: rgba(28, 110, 160, .09); }
   :root.theme-aero .p-row.now { border-radius: 3px; background: linear-gradient(180deg, #E3F1FD 0, #BBDDF8 100%); box-shadow: inset 0 0 0 1px #6FA8D2, inset 0 0 0 2px rgba(255, 255, 255, .60); color: var(--text); }
+  :root.theme-aero .p-jacket { border-radius: 3px; background: rgba(8, 44, 74, .35); box-shadow: 0 0 0 1px rgba(8, 44, 74, .55); }
   :root.theme-aero .p-name { font-family: var(--aero); font-weight: 600; }
   :root.theme-aero .p-head .p-name { font-weight: 700; }
   :root.theme-aero .p-none { font-family: var(--aero); }
@@ -584,14 +587,27 @@
     return p.break == null ? "" : "BREAK " + p.break;
   }
 
-  // cells は [種類, 文字] の並び。クラスは p-種類
+  // 履歴の行のジャケット。ブリッジがまだ画像を取れていないときは、loadJacket と同じように、行が残っている間は間隔を広げて読み直す
+  function rowJacket(box, songId, tries = 0) {
+    const img = new Image();
+    img.decoding = "sync";  // 行を作り直したときに、画像が一瞬消えないようにする
+    img.onerror = () => {
+      img.remove();  // 壊れた画像のアイコンを出さない
+      setTimeout(() => { if (box.isConnected) rowJacket(box, songId, tries + 1); }, Math.min(1000 * (tries + 1), 5000));
+    };
+    img.src = "/jacket/" + songId + ".jpg" + (tries ? "?retry=" + tries : "");
+    box.replaceChildren(img);
+  }
+
+  // cells は [種類, 文字] の並び。クラスは p-種類。jacket だけは、文字の代わりに song_id を渡す
   function fillRow(row, p, cells) {
     row.replaceChildren();
     for (const [kind, text] of cells) {
       const el = document.createElement("span");
       el.className = "p-" + kind;
       row.append(el);  // ink が塗ったあとの色を読むので、先に入れる
-      if (kind === "rate") setDots(el, text);
+      if (kind === "jacket") rowJacket(el, text);
+      else if (kind === "rate") setDots(el, text);
       else if (kind === "name") el.textContent = text;  // .t で包むと、win9x で末尾の「…」が出ない
       else setLabel(el, text);
       if (kind === "mode" || kind === "diff") paint(el, kind, p[kind]);
@@ -661,7 +677,7 @@
       row.className = p.current ? "p-row now" : "p-row";
       list.append(row);
       fillRow(row, p, view === "session"
-        ? [["time", clock(at)], ["mode", p.mode], ["diff", chartText(p)], ["name", p.title], ["rate", pct(p.rate)]]
+        ? [["time", clock(at)], ["mode", p.mode], ["diff", chartText(p)], ...(opt.jacket ? [["jacket", p.song_id]] : []), ["name", p.title], ["rate", pct(p.rate)]]
         : [["time", day(at)], ["rate", pct(p.rate)], ["note", playNote(p)], ...(p.is_new_record ? [["new", "NEW"]] : [])]);
     }
     if (!plays.length) {
@@ -676,9 +692,9 @@
     const s = st.song;
     // 選曲中かどうかはブリッジの phase で判断する。まだ画面を認識していない・曲が届いていない（unknown）ときも、プレイ中とは限らないので CHOOSING にする
     const choosing = st.phase === "select" || st.phase === "unknown";
-    const sceneTag = choosing ? "CHOOSING" : "NOW PLAYING";
     const past = (opt.history && st.history) || { session: [], chart: [] };
     const listSession = choosing && past.session.length > 0;  // まだプレイしていなければ、選曲中も曲情報を出す
+    const sceneTag = listSession ? "HISTORY" : (choosing ? "CHOOSING" : "NOW PLAYING");
     setStatus(!st.connected ? "Overmax 未接続" : (!s ? "楽曲を検出待ち" : ""));
 
     if (!s) {
@@ -698,7 +714,7 @@
     }
     document.body.classList.remove("idle");
 
-    // タグ: 選曲中は CHOOSING、プレイ中は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD（色が変わって揺れる）
+    // タグ: 選曲中は HISTORY（履歴の一覧を出していなければ CHOOSING）、プレイ中は NOW PLAYING、リザルト画面では RESULT、自己ベスト更新時は NEW RECORD（色が変わって揺れる）
     const r = st.result;
     // 画面認識が一瞬 Unknown になっても、最後に認識した画面（display_scene）で判断する
     const inResult = String(st.display_scene || st.scene || "").startsWith("Result");

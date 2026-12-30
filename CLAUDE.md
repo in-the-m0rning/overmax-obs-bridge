@@ -45,7 +45,11 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## アーキテクチャ（`bridge/`）
 
-- **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。HTML 側は `/state.json` を約 400ms ごとにポーリングし（`poll` パラメータで変更可、最小 150）、`version` が変わったときだけ描画する
+- **変更検知は `version` カウンタ**: 状態が変わると `_touch()` で増える。待つ側は `wait_change(version, timeout)` を使う（`_touch()` が `_change_cond` で起こすので、`_touch()` は必ずロックの中で呼ぶ）。1 つのイベントで続けて何度か変わる（曲 → 結果など）ので、`CHANGE_SETTLE`（10ms）待ってから `snapshot()` を取り、途中の状態を表示しない
+  - HTML には WebSocket（`/ws`、`bridge/output/websocket.py`）で `/state.json` と同じ内容を送る。受け取る処理は `web/state.js` の `watchState` で、`version` が変わったときだけ描画する。つながらないあいだは `/state.json` を約 400ms ごとにポーリングする（`poll` パラメータで変更可、最小 150）。イベントが届いてから表示まで約 20ms（実測。ポーリングだけのときは平均 200ms・最大 400ms）
+  - SSE やロングポーリングに変えない。Chromium は同じホストへの HTTP 接続を 6 本に制限していて、12 ページで試すと SSE は 6 ページしかつながらなかった（WebSocket は全ページ）。OBS のブラウザソースも Chromium なので、ソースが多いと止まる
+  - `BaseHTTPRequestHandler` は HTTP/1.0 で応答するので、WebSocket の応答（HTTP/1.1 101）だけは `send_response` を使わずに書いている
+  - テキストと `jacket.jpg` のスレッドも `wait_change` で待つ。書けなかった・取れなかったときだけ 0.2 秒ごとにやり直す
 - **Overmax との連携**: 接続先の解決・Overmax の起動・DLC の表示名・曲名の置き換え・楽曲情報の詳細は `.claude/rules/overmax.md` にある（`bridge/overmax/` などを扱うときに読み込まれる。読み込まれていなければ、編集の前に読む）
 - **設定ファイル `bridge.ini`**: `SCRIPT_DIR` に置く INI（`[bridge]` の `overmax_dir`）。`main()` は `--overmax-dir` が無いときだけ `load_bridge_config` で読み、`clean_overmax_dir` でフォルダのパスにそろえて `args.overmax_dir` に入れる（以降の処理は `args.overmax_dir` だけを見る）。ファイルが無ければひな形（`BRIDGE_CONFIG_TEMPLATE`）を作る。Windows のパスの `\` をそのまま書けるよう JSON にはせず、`%` を展開しないよう `interpolation=None` にしている。読み込みは起動時の 1 回だけ。PC ごとのパスを書くので `.gitignore` 済み
 - **二重起動の防止**: HTTP サーバーは `BridgeServer`（`bridge/output/server.py`）を使う。`ThreadingHTTPServer` のままだと `SO_REUSEADDR` が有効で、Windows では使用中のポートも開けてしまい、2 つのブリッジが動いてプレイ記録が二重に書かれる。2 つ目は `main()` でポートを開けずに終了コード 1 で終わる（Overmax の起動や各スレッドの開始より前）
@@ -89,6 +93,6 @@ HTML・CSS の決まり（HTML 間で重複している処理、色分けの仕�
 
 ## 新しい項目を追加するとき
 
-楽曲の項目は `OvermaxClient.build_song` → `/state.json` → 各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `bridge/output/text.py` の `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら README の表も更新する。配信する HTML・CSS を増やすときは、`web/` に置いて `bridge/output/server.py` の `do_GET` にパスを追加する。
+楽曲の項目は `OvermaxClient.build_song` → `/state.json` → 各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `bridge/output/text.py` の `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら README の表も更新する。配信する HTML・CSS・JS を増やすときは、`web/` に置いて `bridge/output/server.py` の `do_GET` にパスを追加する。
 
 プレイ記録の列を増やすときは `RECORD_COLUMNS`（`bridge/record/writer.py`）と `PlayRecorder.build_row` に追加し、README の「記録される列」の表も更新する（列の構成が変わると、ユーザーの既存の CSV は別名に移される）。

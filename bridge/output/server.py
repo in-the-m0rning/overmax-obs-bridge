@@ -13,6 +13,7 @@ from ..djclass import DJCLASS_TIERS
 from ..paths import SCRIPT_DIR, resource_file
 from ..state import BridgeState
 from .jacket import JacketStore, image_type
+from .websocket import serve_state
 
 EMBLEM_DIR_NAME = "djclass_emblems"      # エンブレム画像を置くフォルダ（SCRIPT_DIR の下。ゲームの画像なので同梱しない）
 
@@ -105,6 +106,10 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
                 self._send_file(resource_file("web/colors.css"), "text/css; charset=utf-8")
             elif path == "/themes.css":  # Windows 風の配信レイアウト用の見た目（パネルで共通）
                 self._send_file(resource_file("web/themes.css"), "text/css; charset=utf-8")
+            elif path == "/state.js":  # 状態の受信（すべての HTML で共通）
+                self._send_file(resource_file("web/state.js"), "text/javascript; charset=utf-8")
+            elif path == "/ws":  # 状態が変わるたびに /state.json と同じ内容を送る WebSocket
+                serve_state(self, state)
             elif path == "/state.json":
                 body = json.dumps(state.snapshot(), ensure_ascii=False).encode("utf-8")
                 self._send(200, "application/json; charset=utf-8", body)

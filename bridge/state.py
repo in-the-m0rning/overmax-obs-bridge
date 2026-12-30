@@ -11,6 +11,9 @@ from .judge import JUDGE_COLUMNS, JUDGE_WEIGHTS, floor_percent
 from .util import log
 
 PROTOCOL_ID = "overmax-ipc/1"
+# 状態が変わってから、それを待っている側（wait_change）が動き出すまでの時間（秒）。1 つのイベントで続けて何度か変わる
+# （曲 → 結果など）ので、途中の状態が一瞬だけ表示されないよう、まとまるのを待つ
+CHANGE_SETTLE = 0.01
 CHART_KEYS = ("song_id", "mode", "diff")
 SELECT_SCENES = ("Freestyle", "Online", "OpenMatch", "LadderMatch")
 PLAY_SCENES = ("Gameplay", "Paused")
@@ -41,6 +44,8 @@ class BridgeState:
         self._lock = threading.Lock()
         # リザルト画面に入ったこと（result_seq の変化）を PlayRecorder にすぐ知らせるための条件変数
         self._result_cond = threading.Condition(self._lock)
+        # 状態が変わったこと（version の変化）を、表示・出力する側にすぐ知らせるための条件変数
+        self._change_cond = threading.Condition(self._lock)
         self._now = time.monotonic  # テストで差し替えられるように
         self.select_grace = select_grace
         self.connected = False
@@ -94,6 +99,15 @@ class BridgeState:
     def _touch(self) -> None:
         self.version += 1
         self.updated_ms = int(time.time() * 1000)
+        self._change_cond.notify_all()
+
+    def wait_change(self, seen: int, timeout: float) -> bool:
+        """version が seen から変わるまで最大 timeout 秒待つ。変わったら True（もう変わっていれば待たない）"""
+        with self._change_cond:
+            if not self._change_cond.wait_for(lambda: self.version != seen, timeout):
+                return False
+        time.sleep(CHANGE_SETTLE)
+        return True
 
     def set_connection(self, connected: bool, url: Optional[str]) -> None:
         with self._lock:

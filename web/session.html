@@ -19,7 +19,7 @@
     judge=count                  判定の割合（%）の代わりに、数を表示
     colors=0                     判定を色分けしない
     debug=1                      値が無い理由と、読み取れなかったプレイの数を表示
-    poll=400                     ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150）
+    poll=400                     ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150）
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
     theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
 
@@ -169,6 +169,7 @@
   </div>
   <div id="status"></div>
 
+<script src="/state.js"></script>
 <script>
 (() => {
   const q = new URLSearchParams(location.search);
@@ -297,23 +298,7 @@
     }
   }
 
-  let lastVersion = -1;
-  async function tick() {
-    try {
-      const res = await fetch("/state.json", { cache: "no-store" });
-      const st = await res.json();
-      if (st.version !== lastVersion) {
-        lastVersion = st.version;
-        render(st);
-      }
-    } catch (e) {
-      lastVersion = -1;
-      setStatus("ブリッジに接続できません");
-    } finally {
-      setTimeout(tick, opt.poll);
-    }
-  }
-  tick();
+  watchState({ poll: opt.poll, render, lost: () => setStatus("ブリッジに接続できません") });
 })();
 </script>
 </body>

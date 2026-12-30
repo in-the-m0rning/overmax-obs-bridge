@@ -5,9 +5,9 @@ paths:
 
 # フロントエンド（`web/` の `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html`）
 
-- フレームワーク・ビルドは無く、JS はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）と、パネル 5 つの Windows 風の見た目 `themes.css` だけ。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
-- `djclass.html` は配信レイアウトの右下の DJ CLASS パネル（440×216・X1456/Y840）を置き換える固定サイズのパネルで、`state.dj_class.modes[state.dj_class.mode]` を出す（`mode=6B` で固定）。作りは `panel.html` と同じ（内側を不透明に塗り、外枠と影は背景画像側。`palette`/`accent` も同じ。pop ではこのパネルはライム）。値が無いときも隠さず「—」を出す（背景の仮テキストを覆うため）。左上のタグは見出しレイヤーと同じ位置で、CLASS UP! のときだけ `--hot` で揺れるので、OBS では見出しレイヤーより上に置く。`/state.json` のポーリングと `ink`/`paint` は他の HTML と同じものを持っている
-- 3 つのファイルには同じ処理が重複している（`/state.json` のポーリング、`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの一覧 `TITLE_SIZES` だけ）で、CSS の大きさと、パネルの中の並び（`#upper` / `#lower`。BEST 欄は下の段の右端）だけが違う
+- フレームワーク・ビルドは無く、JS は、状態の受信（`state.js`）以外はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）と、パネル 5 つの Windows 風の見た目 `themes.css`、`state.js` だけ。`state.js` の `watchState({ poll, render, lost })` は、WebSocket（`/ws`）で届いた状態を `render` に渡し、つながらないあいだは `/state.json` をポーリングする。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと README）
+- `djclass.html` は配信レイアウトの右下の DJ CLASS パネル（440×216・X1456/Y840）を置き換える固定サイズのパネルで、`state.dj_class.modes[state.dj_class.mode]` を出す（`mode=6B` で固定）。作りは `panel.html` と同じ（内側を不透明に塗り、外枠と影は背景画像側。`palette`/`accent` も同じ。pop ではこのパネルはライム）。値が無いときも隠さず「—」を出す（背景の仮テキストを覆うため）。左上のタグは見出しレイヤーと同じ位置で、CLASS UP! のときだけ `--hot` で揺れるので、OBS では見出しレイヤーより上に置く。`ink`/`paint` は他の HTML と同じものを持っている
+- 3 つのファイルには同じ処理が重複している（`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの一覧 `TITLE_SIZES` だけ）で、CSS の大きさと、パネルの中の並び（`#upper` / `#lower`。BEST 欄は下の段の右端）だけが違う
 - **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、ボタン数・難易度は各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと
 - **収録DLC のバッジ**は、色だけでなく形も `colors.css` にまとめてある（`#pack` / `#dlc` の側で決めるのは高さ `--dlc-h` だけ。`ink()` は通さない）。ゲームの選曲画面に合わせた 2 種類で、値はスクリーンショット（1920×1080）の実測
   - タグ（`[data-dlc]` の既定。コラボ・PLI と、未知のパック）: ジャケットの BPM の下の作品名。`--dlc-line` が枠（`border-image`）、`--dlc-text` が文字（`background-clip: text`）で、どちらもグラデーションを渡す。1 色なら `--c` だけでよい

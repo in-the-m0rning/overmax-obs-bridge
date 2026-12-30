@@ -101,6 +101,7 @@ def jacket_file_loop(state: BridgeState, jackets: JacketStore, out_path: Optiona
     cleared: Optional[int] = None  # 画像がまだ無くて jacket.jpg を消した曲（何度も消さないため）
     last_mtime = 0
     while not stop.is_set():
+        version = state.version  # 曲を読む前に控える（読んだあとの変化を見落とさないため）
         song = state.current_song()
         song_id = song.get("song_id") if song else None
         if isinstance(song_id, int) and song_id != shown:
@@ -123,4 +124,7 @@ def jacket_file_loop(state: BridgeState, jackets: JacketStore, out_path: Optiona
                     except OSError:
                         pass
                 shown, cleared = None, song_id
-        stop.wait(0.2)
+        if isinstance(song_id, int) and song_id != shown:
+            stop.wait(0.2)  # まだ取れていない・書けていないので、状態が変わらなくても読み直す
+        else:
+            state.wait_change(version, 1.0)  # 曲が変わったらすぐ差し替える（timeout は stop を見るためだけ）

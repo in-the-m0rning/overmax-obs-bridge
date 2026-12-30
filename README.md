@@ -56,7 +56,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | ファイル・フォルダ | 内容 |
 | --- | --- |
 | `start_bridge.bat` / `overmax_obs_bridge.py` | ブリッジの起動 |
-| `web/` | 配信する HTML・CSS（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html` / `colors.css` / `themes.css`） |
+| `web/` | 配信する HTML・CSS・JS（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html` / `colors.css` / `themes.css` / `state.js`） |
 | `song_titles.json` | [曲名の表記](#曲名の表記song_titlesjson)の対応表 |
 | `varchive.example.json` | [DJ CLASS](#dj-classdjclasshtml) の設定ファイルの見本 |
 | `bridge/` | ブリッジ本体のプログラム |
@@ -122,7 +122,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする |
 | `debug=1` | 未接続・未検出のときに状態を表示 |
-| `poll=400` | ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150） |
+| `poll=400` | ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 
 ### プレイ履歴
 
@@ -259,7 +259,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする |
 | `debug=1` | 未設定・未取得のときに状態を表示 |
-| `poll=400` | ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150） |
+| `poll=400` | ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 
 ## Aero ガラス版の配信レイアウト（`theme=aero`）
 
@@ -314,7 +314,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `result=0` | リザルト画面での結果表示をしない |
 | `scenes=Freestyle,Gameplay` | 指定したシーンのときだけ表示（シーン名は `/state.json` の `display_scene`。画面認識が一瞬途切れても消えません） |
 | `debug=1` | 未接続・未検出のときに状態メッセージを表示 |
-| `poll=400` | ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150） |
+| `poll=400` | ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 
 サイズや文字の色は `overlay.html` 先頭の `:root` の変数で、ボタン数・難易度・収録DLC の色は `colors.css` で変更できます。収録DLC のバッジはパネルと同じく、ゲームの選曲画面に合わせた見た目です。
 
@@ -503,7 +503,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `theme=aero` | [Aero ガラス版の配信レイアウト](#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする（幅 454・高さ 216） |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする（幅 454・高さ 216） |
 | `debug=1` | 値が無い理由と、読み取れなかったプレイの数を表示 |
-| `poll=400` | ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150） |
+| `poll=400` | ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 
 判定の色は、ゲームのリザルト画面のリングと、その周りに出る数字の色に合わせてあり、`colors.css` で変えられます。
 
@@ -567,10 +567,16 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `/session` | セッションの累計（ノート数・RATE・判定の割合） |
 | `/colors.css` | 色分けの設定（両方の HTML が読み込む） |
 | `/themes.css` | Windows 風の配信レイアウト用の見た目（パネルの HTML が読み込む） |
+| `/state.js` | 状態を受け取る処理（すべての HTML が読み込む） |
+| `/ws` | 状態が変わるたびに `/state.json` と同じ内容を送る WebSocket |
 | `/state.json` | 現在の状態（接続・シーン・楽曲・リザルト・DJ CLASS・セッションの累計・プレイ履歴） |
 | `/jacket/{song_id}.jpg` | 曲ごとのジャケット |
 | `/jacket/current.jpg` | 現在の曲のジャケット |
 | `/emblem/{ランク}.png` | DJ CLASS のエンブレム（`djclass_emblems/` に置いたもの） |
+
+ブラウザソースの表示は、`/ws` からの通知ですぐに切り替わります。`/ws` につながらないときは、`/state.json` を `poll` の間隔で確認します。
+
+`/state.js` と `/ws` は、この機能に対応した版のブリッジが配信します。`git pull` したあとは、ブリッジを起動し直してから（exe 版は再ビルド）、OBS でソースを右クリック →「更新」してください。古い版のブリッジが動いたままだと、パネルに何も表示されません。
 
 ## うまく表示されないとき
 

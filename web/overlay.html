@@ -20,7 +20,7 @@
     align=right       右寄せ（画面右側に置く場合。ジャケットも右側になります）
     scenes=Freestyle,Gameplay   指定したシーンのときだけ表示（既定: 常に表示）
     debug=1           未接続・未検出のときも状態メッセージを表示
-    poll=400          ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150）
+    poll=400          ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150）
 
   サイズや文字の色は下の :root の変数を書き換えてください（保存後、OBS でソースを右クリック→「更新」）。
   ボタン数・難易度・収録DLC の色は colors.css で変更できます（panel.html と共通）。
@@ -165,6 +165,7 @@
   </div>
   <div id="status"></div>
 
+<script src="/state.js"></script>
 <script>
 (() => {
   const q = new URLSearchParams(location.search);
@@ -193,7 +194,7 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "");
 
-  let lastVersion = -1, lastKey = "", baseTitleSize = null, jacketId = null, jacketTimer = null;
+  let lastKey = "", baseTitleSize = null, jacketId = null, jacketTimer = null;
 
   // ジャケット: 読み込み完了まで前の画像を残し、届いたら差し替える。無い曲は空枠にする
   function setJacket(songId) {
@@ -332,22 +333,7 @@
     if (!opt.jacketOnly) fitTitle();
   }
 
-  async function tick() {
-    try {
-      const res = await fetch("/state.json", { cache: "no-store" });
-      const st = await res.json();
-      if (st.version !== lastVersion) {
-        lastVersion = st.version;
-        render(st);
-      }
-    } catch (e) {
-      lastVersion = -1;
-      setStatus("ブリッジ（overmax_obs_bridge.py）に接続できません");
-    } finally {
-      setTimeout(tick, opt.poll);
-    }
-  }
-  tick();
+  watchState({ poll: opt.poll, render, lost: () => setStatus("ブリッジ（overmax_obs_bridge.py）に接続できません") });
 })();
 </script>
 </body>

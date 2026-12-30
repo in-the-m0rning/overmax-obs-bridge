@@ -28,7 +28,7 @@
     emblem=0                     エンブレムを出さない
     colors=0                     ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字）
     debug=1                      未設定・未取得のときに理由を表示
-    poll=400                     ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150）
+    poll=400                     ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150）
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
     theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
 
@@ -250,6 +250,7 @@
   <div id="tag">DJ CLASS</div>
   <div id="gain"></div>
 
+<script src="/state.js"></script>
 <script>
 (() => {
   // 描画の処理は djclass.html と同じ（大きさと、DJ CLASS を 2 行まで折り返す fitClass だけが違う）。片方を変えたらもう片方も合わせる
@@ -339,7 +340,7 @@
   const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : "—");
   const fmtGain = v => v.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
-  let classText = "", lastVersion = -1, lastMode = "", upTimer = null, upKey = "", emblemTier;
+  let classText = "", lastMode = "", upTimer = null, upKey = "", emblemTier;
 
   // エンブレム: djclass_emblems/{ランク}.png を読み込めたら出す。無ければエンブレムの列ごと消して、クラス名を横いっぱいに
   function setEmblem(tier) {
@@ -507,24 +508,9 @@
     showUp(mode, d);
   }
 
-  async function tick() {
-    try {
-      const res = await fetch("/state.json", { cache: "no-store" });
-      const st = await res.json();
-      if (st.version !== lastVersion) {
-        lastVersion = st.version;
-        render(st);
-      }
-    } catch (e) {
-      lastVersion = -1;
-      setStatus("ブリッジに接続できません");
-    } finally {
-      setTimeout(tick, opt.poll);
-    }
-  }
   // Web フォントの読み込み後に DJ CLASS の幅を測り直す
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitClass);
-  tick();
+  watchState({ poll: opt.poll, render, lost: () => setStatus("ブリッジに接続できません") });
 })();
 </script>
 </body>

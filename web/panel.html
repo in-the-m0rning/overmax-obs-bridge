@@ -19,7 +19,7 @@
     jacket=0                     ジャケット画像を表示しない
     colors=0                     収録DLC・ボタン数・難易度を色分けしない（アクセント色 1 色と枠線の表示）
     debug=1                      未接続・未検出のときに状態を表示
-    poll=400                     ブリッジに状態を確認する間隔（ミリ秒。既定 400、最小 150）
+    poll=400                     ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150）
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
     theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
 
@@ -401,6 +401,7 @@
   </div>
   <div id="status"></div>
 
+<script src="/state.js"></script>
 <script>
 (() => {
   const q = new URLSearchParams(location.search);
@@ -490,7 +491,7 @@
   const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");
   const fmtPower = v => (typeof v === "number" ? v.toFixed(4) : "—");  // ゲームのリザルト画面と同じ小数第 4 位まで
 
-  let lastVersion = -1, lastKey = "", jacketId = null, jacketTimer = null;
+  let lastKey = "", jacketId = null, jacketTimer = null;
 
   function setJacket(songId) {
     if (songId === jacketId) return;
@@ -778,28 +779,13 @@
     fitChart();
   }
 
-  async function tick() {
-    try {
-      const res = await fetch("/state.json", { cache: "no-store" });
-      const st = await res.json();
-      if (st.version !== lastVersion) {
-        lastVersion = st.version;
-        render(st);
-      }
-    } catch (e) {
-      lastVersion = -1;
-      setStatus("ブリッジに接続できません");
-    } finally {
-      setTimeout(tick, opt.poll);
-    }
-  }
   // Web フォントの読み込み後にタイトル幅を測り直す。履歴も、グラフの目盛りの幅を測るので描き直す
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
     if (lastKey) { fitTitle(); fitChart(); }
     historyKey = "";
     showHistory(...historyArgs);
   });
-  tick();
+  watchState({ poll: opt.poll, render, lost: () => setStatus("ブリッジに接続できません") });
 })();
 </script>
 </body>

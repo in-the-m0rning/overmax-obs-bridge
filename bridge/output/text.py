@@ -84,4 +84,7 @@ def text_writer_loop(state: BridgeState, out_dir: Path, stop: threading.Event) -
                     done = False
             if done:  # 書けなかったファイル（OBS が開いているなど）があれば、状態が変わらなくても次の回に書き直す
                 last_version = snap["version"]
-        stop.wait(0.2)
+        if snap["version"] == last_version:
+            state.wait_change(last_version, 1.0)  # 変わったらすぐ書く（timeout は stop を見るためだけ）
+        else:
+            stop.wait(0.2)

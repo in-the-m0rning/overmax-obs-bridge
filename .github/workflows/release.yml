@@ -1,0 +1,105 @@
+# main が更新されたら build_exe.bat で exe を作り、日付のタグ（v2026.12.30-1 など）でリリースする
+name: exe のリリース
+
+on:
+  push:
+    branches: [main, claude/determined-goldberg-xlu95m]
+    # exe の中身に関わるファイルだけ。exe に入れるファイルを増やしたら、ここにも足す
+    paths:
+      - overmax_obs_bridge.py
+      - bridge/**
+      - web/**
+      - song_titles.json
+      - build_exe.bat
+      - requirements-ocr.txt
+      - .github/workflows/release.yml
+  # Actions の画面から手動で実行する（main 以外のブランチでは、ビルドと確認だけでリリースはしない）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# タグの連番が重ならないよう 1 つずつ実行する。待っている間にまた main が更新されたら、待っていた方は
+# 取り消されて新しい方だけが残る（変更内容は前回のリリースからの差分で書くので、抜けは出ない）
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # 前回のタグからの変更内容を調べるため
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"  # rapidocr-onnxruntime が対応している最後の版
+
+      # build_exe.bat は build\venv があればそれを使う。py ランチャーが別の版を選ばないよう、先に作っておく
+      - name: exe をビルド
+        shell: cmd
+        run: |
+          python -m venv build\venv || exit /b 1
+          call "%GITHUB_WORKSPACE%\build_exe.bat" < nul
+
+      # build_exe.bat は OCR のパッケージを入れられなくても警告だけで成功するので、ここで失敗にする。
+      # 空の画像なので数字は読めず 2（検証 NG）で終わる。1 は OCR が入っていないか、モデルを読み込めないとき
+      - name: exe に OCR が入っているか確認
+        shell: bash
+        run: |
+          build/venv/Scripts/python.exe -c "from PIL import Image; Image.new('RGB', (1920, 1080)).save('build/blank.png')"
+          code=0
+          dist/overmax_obs_bridge.exe --ocr-test build/blank.png < /dev/null || code=$?
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
+            echo "::error::exe の OCR が動きません（終了コード $code）"
+            exit 1
+          fi
+
+      - name: exe が起動してページを配信するか確認
+        shell: bash
+        run: |
+          dist/overmax_obs_bridge.exe --no-overmax-launch --no-jacket-download --no-djclass \
+            < /dev/null > build/bridge.log 2>&1 &
+          ok=1
+          for path in state.json overlay panel panel-vertical djclass djclass-vertical session colors.css themes.css state.js; do
+            curl -fsS --noproxy '*' --retry 30 --retry-delay 1 --retry-all-errors --max-time 10 \
+              -o /dev/null "http://127.0.0.1:30250/$path" || { echo "::error::/$path を取得できません"; ok=0; break; }
+          done
+          taskkill //F //T //IM overmax_obs_bridge.exe || true
+          cat build/bridge.log
+          [ "$ok" -eq 1 ]
+
+      - name: タグと変更内容を決める
+        id: notes
+        shell: bash
+        run: |
+          base="v$(TZ=JST-9 date +%Y.%m.%d)"
+          last=$(git tag --list "$base-*" | sed "s/^$base-//" | sort -n | tail -n 1)
+          tag="$base-$((${last:-0} + 1))"
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
+          {
+            echo "\`overmax_obs_bridge.exe\` をダウンロードして、使っている exe に上書きしてください（ブリッジを終了してから）。"
+            echo
+            if [ -z "$prev" ]; then
+              echo "最初の自動リリースです。"
+            else
+              echo "## $prev からの変更"
+              echo
+              changes=$(git log --no-merges --format='- %s（%h）' "$prev..HEAD")
+              echo "${changes:-ソースの変更はありません（ビルドし直しただけです）。}"
+            fi
+          } > build/notes.md
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          { echo "# $tag"; echo; cat build/notes.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: リリースを作成
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.notes.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/overmax_obs_bridge.exe \
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file build/notes.md --latest

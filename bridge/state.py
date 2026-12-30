@@ -137,8 +137,11 @@ class BridgeState:
             return "result"
         if self.scene in SELECT_SCENES:
             return "select"
+        # Overmax はゲームの起動中の画面を 2 秒ほど Gameplay と誤認識することがあり（実ログで 3 回）、最後に認識できた画面を保つので、
+        # 選曲画面に入るまでプレイ中の表示が続いてしまう。曲が届いていなければ、プレイ中とみなさない（実際のプレイでは必ず先に届いている）
+        playing = "play" if self.song else "unknown"
         if self.scene in PLAY_SCENES:
-            return "play"
+            return playing
         # Unknown: ゲームのウィンドウが非アクティブなだけのことが多いので、最後に認識できた画面のままとみなす。
         # select_grace が 0 より大きいときだけ、選曲画面から一定時間続いたらプレイ中とみなす
         if self.display_scene in SELECT_SCENES:
@@ -146,7 +149,7 @@ class BridgeState:
                 return "play"
             return "select"
         if self.display_scene in PLAY_SCENES:
-            return "play"
+            return playing
         return "unknown"
 
     def _update_phase_locked(self) -> bool:

@@ -372,7 +372,7 @@
 </head>
 <body class="idle">
   <div id="panel">
-    <div id="tag">NOW PLAYING</div>
+    <div id="tag">CHOOSING</div>
     <div id="history">
       <div class="p-head"></div>
       <div class="p-body"><div id="plays"></div><div id="graph"></div></div>
@@ -662,7 +662,7 @@
 
   function render(st) {
     const s = st.song;
-    // 選曲中かどうかはブリッジの phase で判断する。まだ一度も画面を認識していない（unknown）ときも、プレイ中とは限らないので CHOOSING にする
+    // 選曲中かどうかはブリッジの phase で判断する。まだ画面を認識していない・曲が届いていない（unknown）ときも、プレイ中とは限らないので CHOOSING にする
     const choosing = st.phase === "select" || st.phase === "unknown";
     const sceneTag = choosing ? "CHOOSING" : "NOW PLAYING";
     const past = (opt.history && st.history) || { session: [], chart: [] };

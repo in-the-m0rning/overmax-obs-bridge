@@ -12,6 +12,9 @@ on:
       - song_titles.json
       - build_exe.bat
       - requirements-ocr.txt
+      - constraints-build.txt
+      - tools/collect_licenses.py
+      - LICENSE
       - .github/workflows/release.yml
   # Actions の画面から手動で実行する（main 以外のブランチでは、ビルドと確認だけでリリースはしない）
   workflow_dispatch:
@@ -81,6 +84,7 @@ jobs:
           prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
           {
             echo "\`overmax_obs_bridge.exe\` をダウンロードして、使っている exe に上書きしてください（ブリッジを終了してから）。"
+            echo "exe に入っているライブラリのライセンスは \`LICENSES.txt\` にあります。"
             echo
             if [ -z "$prev" ]; then
               echo "最初の自動リリースです。"
@@ -101,5 +105,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.notes.outputs.tag }}
         run: |
-          gh release create "$TAG" dist/overmax_obs_bridge.exe \
+          gh release create "$TAG" dist/overmax_obs_bridge.exe dist/LICENSES.txt \
             --target "$GITHUB_SHA" --title "$TAG" --notes-file build/notes.md --latest

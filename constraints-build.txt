@@ -1,0 +1,25 @@
+# Versions of the packages bundled into the exe (build_exe.bat passes this file to pip with -c).
+# Without this, every release would pick up the newest versions unchecked.
+# To update: change the versions here, then check that the OCR of the built exe still works.
+# Effective only on Python 3.12 (the same as the automatic release). ASCII only: old pip reads this file in the system code page.
+altgraph==0.17.5 ; python_version == "3.12"
+colorama==0.4.6 ; python_version == "3.12"
+flatbuffers==26.12.11 ; python_version == "3.12"
+mss==10.2.0 ; python_version == "3.12"
+numpy==2.6.0 ; python_version == "3.12"
+onnxruntime==1.32.0 ; python_version == "3.12"
+opencv-python==5.1.0.95 ; python_version == "3.12"
+packaging==26.4 ; python_version == "3.12"
+pefile==2024.8.26 ; python_version == "3.12"
+pillow==13.0.0 ; python_version == "3.12"
+protobuf==7.37.1 ; python_version == "3.12"
+pyclipper==1.4.0 ; python_version == "3.12"
+pyinstaller==6.22.3 ; python_version == "3.12"
+pyinstaller-hooks-contrib==2026.11 ; python_version == "3.12"
+pywin32-ctypes==0.2.3 ; python_version == "3.12"
+pyyaml==6.0.5 ; python_version == "3.12"
+rapidocr-onnxruntime==1.4.4 ; python_version == "3.12"
+setuptools==84.2.1 ; python_version == "3.12"
+shapely==2.2.0 ; python_version == "3.12"
+six==1.17.0 ; python_version == "3.12"
+tqdm==4.70.2 ; python_version == "3.12"

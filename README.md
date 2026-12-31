@@ -4,6 +4,8 @@
 
 曲名・作曲者・収録DLC・ボタン数と難易度・レベル・V-Archive 非公式難易度・自己ベスト・ジャケット画像を、ブラウザソース・テキストソース・画像ソースで表示できます。ブラウザソースでは、収録DLC・ボタン数・難易度を内容ごとに色分けします。リザルト画面では今回のスコアと NEW RECORD を表示します。自己ベストを更新したときは、リザルト画面のスクリーンショットを自動で保存します。V-Archive のニックネームを設定すると、今プレイしているボタン数の DJ CLASS と、譜面ごとの DJ POWER も表示できます。
 
+個人が作った非公式のツールです。DJMAX RESPECT V の開発元・販売元と、Overmax・V-Archive の運営者とは関係ありません。
+
 ## なぜブリッジが必要か
 
 Overmax（v0.4.1 以降）はローカル IPC（SSE `GET /events` と JSON-RPC `POST /rpc`）を提供していますが、レスポンスに CORS ヘッダーが付かないため、OBS のブラウザソースから直接接続するとブロックされます。このスクリプトが Overmax のイベントを受け取り、同一オリジンで HTML・JSON・画像を配信します。
@@ -20,6 +22,8 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 - プレイ記録にスコア・判定数・DJ POWER を入れたい場合のみ、追加パッケージ（[OCR の準備](#ocr-の準備)を参照。Python 3.12 まで。exe 版には入っているので不要）
 
 ## セットアップ
+
+exe 版は[リリース](https://github.com/in-the-m0rning/overmax-obs-bridge/releases/latest)から `overmax_obs_bridge.exe` をダウンロードします（→「[exe で動かす](#exe-で動かす)」）。Python で動かすときは、このリポジトリを `git clone` するか、「Code」→「Download ZIP」でダウンロードして展開します。
 
 1. Overmax の ⚙ →「詳細」→「配信・外部アプリ連携」で「リアルタイムデータ共有を有効化」をオンにする（ポートは既定の 30110 のままで OK）
 2. `start_bridge.bat`（exe 版は `overmax_obs_bridge.exe`）を実行する（「Overmax に接続しました」と出れば成功）。`bridge.ini` に Overmax の場所を書いておくと、Overmax が起動していないときはブリッジが起動します（→「[Overmax を一緒に起動する](#overmax-を一緒に起動する)」）
@@ -39,12 +43,21 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | 文字だけ | テキスト (GDI+) | 「ファイルからの読み取り」で `obs_text\now_playing.txt` など |
 | ジャケット画像 | 画像 | `obs_text\jacket.jpg`（曲が変わると自動で再読み込み） |
 
+### 配信レイアウトの背景画像について
+
+パネル（`/panel`・`/djclass`・`/session` と縦画面用）の大きさと位置は、作者の配信レイアウト「DJMAX Twitch配信レイアウト」に合わせてあります。**このレイアウトの背景画像は公開していません。** この README に出てくる「背景画像」「見出しレイヤー」と X・Y の位置は、作者のレイアウトのものです。
+
+- 既定の見た目のパネルは地が不透明なので、背景画像が無くてもそのまま使えます（外枠の線と影は付きません）。好きな位置に置いてください
+- `theme=aero`・`win9x`・`winxp`・`winvista` のパネルは地が透明で、窓の枠も描きません。表の大きさに合わせた背景を、自分で用意して後ろに置いてください
+- 楽曲カード（`/`）は、背景画像を使わない単体の表示です
+
 ## exe で動かす
 
 Python を入れていない PC では、1 つにまとめた exe で動かせます。
 
 `main` ブランチが更新されると、GitHub Actions が exe をビルドして[リリース](https://github.com/in-the-m0rning/overmax-obs-bridge/releases/latest)に載せます。`overmax_obs_bridge.exe` をダウンロードして、好きなフォルダに置いてダブルクリックで起動してください。新しくするときは、ブリッジを終了してから exe だけを上書きします（設定やプレイ記録はそのまま残ります）。
 
+- exe に入っているライブラリのライセンスは、リリースの `LICENSES.txt` にまとめてあります。exe をほかの人に渡すときは、このファイルも一緒に渡してください
 - タグは `v2026.12.30-1` のような、ビルドした日付（日本時間）とその日の連番です。リリースには前回からの変更内容が載ります
 - README など、exe の中身に関わらないファイルだけの更新ではリリースを作りません
 - 手動でビルドし直すときは、GitHub の「Actions」→「exe のリリース」→「Run workflow」で `main` を選んで実行します
@@ -52,7 +65,7 @@ Python を入れていない PC では、1 つにまとめた exe で動かせ�
 自分の PC でビルドするときは次のようにします。
 
 1. Python 3.8〜3.12 が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller と OCR のパッケージ（約 300 MB）を `build\venv` にダウンロードするのでネット接続が必要）。Python 3.13 以降しか無い PC でもビルドはできますが、OCR の入っていない exe になります（最後に `OCR: NOT included` と表示されます）
-2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
+2. `dist\overmax_obs_bridge.exe`（と、ライセンスをまとめた `dist\LICENSES.txt`）ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
 
 - `web/` フォルダの HTML・CSS と `song_titles.json` は exe に入っています。exe と同じフォルダに同名のファイル（`panel.html` など。`web/` フォルダは作らずに直接）を置くと、そちらが優先されます（編集は OBS ソースの「更新」で反映）
 - `obs_text/`・`jacket_cache/`・`jackets/`・`bridge_events.log`・`play_records.csv`・`screenshots/` は exe と同じフォルダに作られます（読み込みもここから）。Overmax の場所を書く設定ファイル `bridge.ini` も、最初に起動したときに exe と同じフォルダに作られます。DJ CLASS の設定ファイル `varchive.json` とエンブレム画像のフォルダ `djclass_emblems/` も exe と同じフォルダに置きます
@@ -69,7 +82,9 @@ Python を入れていない PC では、1 つにまとめた exe で動かせ�
 | `varchive.example.json` | [DJ CLASS](#dj-classdjclasshtml) の設定ファイルの見本 |
 | `bridge/` | ブリッジ本体のプログラム |
 | `build_exe.bat` / `requirements-ocr.txt` | [exe のビルド](#exe-で動かす) / [OCR](#ocr-の準備) の追加パッケージ |
+| `constraints-build.txt` / `tools/collect_licenses.py` | exe に入れるパッケージの版 / `LICENSES.txt` を作るスクリプト |
 | `.github/workflows/release.yml` | [exe の自動ビルドとリリース](#exe-で動かす)（GitHub Actions） |
+| `LICENSE` | [ライセンス](#ライセンス)（MIT） |
 
 設定ファイル（`bridge.ini`・`varchive.json`）、`djclass_emblems/`・`jackets/`、出力されるファイルは、`start_bridge.bat` と同じフォルダに置かれます。このあとの説明に出てくる HTML・CSS は、すべて `web/` の中のファイルです。
 
@@ -240,10 +255,11 @@ Python を入れていない PC では、1 つにまとめた exe で動かせ�
 
 ### いつ取得するか
 
-- 起動したときに 4 つのボタン数をすべて取得し、その後は 60 秒ごと（`--djclass-interval`）に取り直します。ボタン数を切り替えたときは手元の値をすぐ表示します
-- 自己ベストを更新した（NEW RECORD の）リザルト画面から選曲画面に戻ったら、そのボタン数をすぐ取り直します。記録を更新しなかったプレイでは取り直しません。NEW RECORD の判定は楽曲情報パネルと同じです（RATE 80% 未満のリザルトなど、判定できないときは取り直しません）
+- 起動したときに 4 つのボタン数をすべて取得し、その後は 600 秒ごと（`--djclass-interval`）に取り直します。ボタン数を切り替えたときは手元の値をすぐ表示します
+- 自己ベストを更新した（NEW RECORD の）リザルト画面から選曲画面に戻ったら、そのボタン数をすぐ取り直します。V-Archive への登録が遅れることがあるので、そのあと 5 分間は、そのボタン数だけ 60 秒ごとに取り直します。記録を更新しなかったプレイでは取り直しません。NEW RECORD の判定は楽曲情報パネルと同じです（RATE 80% 未満のリザルトなど、判定できないときは取り直しません）
 - リザルト画面から選曲画面に戻らずに次のプレイを始めたときは、すぐには取り直しません（次の定期の問い合わせで反映されます）
-- このブリッジは V-Archive に記録を登録しません。V-Archive に記録を登録して DJ POWER が変わると、表示が変わります。選曲画面に戻った時点で V-Archive にまだ記録が反映されていなければ、次の定期の問い合わせで反映されます
+- このブリッジは V-Archive に記録を登録しません。V-Archive に記録を登録して DJ POWER が変わると、表示が変わります。選曲画面に戻った時点で V-Archive にまだ記録が反映されていなければ、そのあとの取り直しで反映されます
+- V-Archive は個人が運営しているサービスです。負荷をかけないよう、`--djclass-interval` は必要以上に短くしないでください
 - V-Archive は同時に呼ぶと 429 を返すことがあるので、1 件ずつ順番に呼びます。429 が返ったら 60 秒止めます
 - 取得に失敗しても、前回の値を表示し続けます（60 秒後に再試行）
 
@@ -499,7 +515,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 
 - OBS: ブラウザソース URL `http://127.0.0.1:30250/session`、幅 440・高さ 216
 - 大きさは [DJ CLASS パネル](#dj-classdjclasshtml)と同じです。枠は背景画像側にあり、このパネルには描かれません
-- Aero ガラス版と Windows 95/98・XP・Vista 風の横画面では、チャットの枠を縮めて DJ CLASS の上に累計の枠を足した背景画像（ファイル名の末尾が `_session`）を使います。位置は X1449・Y626 です。チャットのソースは、位置（X1456・Y339）と幅 440 はそのままで、高さを 496 から 270 に変えてください
+- Aero ガラス版と Windows 95/98・XP・Vista 風の横画面で、DJ CLASS と同時に出すときの位置は X1449・Y626（DJ CLASS の上）です。作者のレイアウトでは、チャットの枠を縮めて累計の枠を足した背景画像を使っています
 - 枠の無い背景画像では、DJ CLASS と同じ位置（既定の見た目は X1456・Y840、`theme` をつけたときは X1449・Y852）に置いて、OBS の表示・非表示で切り替えられます
 - 1 プレイも終えていないときは NOTES が 0、RATE と判定は「—」です。OCR が使えないときは、すべて「—」になります
 
@@ -561,7 +577,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `--varchive-config PATH` | DJ CLASS・DJ POWER の設定ファイル（既定 `varchive.json`） |
 | `--varchive-nickname NAME` | V-Archive のニックネーム（`varchive.json` より優先） |
 | `--varchive-token TOKEN` | V-Archive Open API の照会トークン（`varchive.json` より優先） |
-| `--djclass-interval 秒` | DJ CLASS・DJ POWER を問い合わせ直す間隔（最小 60、既定 60） |
+| `--djclass-interval 秒` | DJ CLASS・DJ POWER を問い合わせ直す間隔（最小 60、既定 600） |
 | `--no-djclass` | DJ CLASS と譜面ごとの DJ POWER を取得しない |
 
 ## HTTP エンドポイント
@@ -583,11 +599,25 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `/jacket/current.jpg` | 現在の曲のジャケット |
 | `/emblem/{ランク}.png` | DJ CLASS のエンブレム（`djclass_emblems/` に置いたもの） |
 
+`/state.json` と `/ws` の内容は、このブリッジが配信したページと、ブラウザ以外（`curl` など）からだけ読めます。ほかのサイトや、別に開いた HTML ファイルのページからは読めません（ブラウザで開いたサイトに、ニックネームやプレイの内容を読まれないようにするため）。自作の HTML を使うときは `--html` で指定してください。
+
 ブラウザソースの表示は、`/ws` からの通知ですぐに切り替わります。`/ws` につながらないときは、`/state.json` を `poll` の間隔で確認します。
 
 `/state.js` と `/ws` は、この機能に対応した版のブリッジが配信します。`git pull` したあとは、ブリッジを起動し直してください（exe 版は再ビルド）。古い版のブリッジが動いたままだと、パネルに何も表示されません。
 
 OBS のブラウザソースは、一度読み込んだページを使い続けます。ブリッジを起動し直したときに HTML・CSS・JS が変わっていれば、開いているページは自動で読み直します（`/state.json` の `web_version` で見分けます）。この機能が入る前の版のページを開いたままのときだけは、OBS を再起動するか、ソースを右クリック →「更新」してください。更新するまでは、見出しは HISTORY なのに中身が曲情報のまま、というように古い表示が残ります。
+
+## 通信する相手と、保存するもの
+
+| 相手 | 送るもの | 止めるには |
+| --- | --- | --- |
+| Overmax（同じ PC） | 曲 ID（楽曲情報の問い合わせ） | — |
+| V-Archive（`v-archive.net`） | 曲 ID（ジャケット画像の取得）。`varchive.json` を置いたときは、ニックネームかトークンも（DJ CLASS・DJ POWER の取得） | `--no-jacket-download` / `--no-djclass` |
+| Google Fonts（`fonts.googleapis.com` など） | なし（OBS のブラウザソースがフォントを読み込む） | — |
+
+- ブリッジは `127.0.0.1` で待ち受けるので、ほかの PC からは接続できません
+- プレイ記録・スクリーンショット・読み取りに失敗した画面（`ocr_failed/`）・ログは、ブリッジと同じフォルダに保存するだけで、どこにも送りません
+- ゲームのウィンドウが見つからないときは、メインモニター全体を撮ります。スクリーンショットと `ocr_failed/` の画像を人に見せるときは、ほかのものが写っていないか確かめてください
 
 ## うまく表示されないとき
 
@@ -615,9 +645,9 @@ Overmax がリザルト画面を認識できていない可能性があります
 
 ## 動作確認について
 
-Overmax v0.4.2 と同じ IPC サーバーコードをソースからビルドし、テスト用の楽曲データで通しの動作（検出・リザルト・自己ベスト・再接続・ジャケット取得とキャッシュ）を確認しています。実際の DJMAX と Windows 環境での確認、および V-Archive の実際の画像 URL からの取得は未確認です。
+Overmax v0.4.2 と同じ IPC サーバーコードをソースからビルドし、テスト用の楽曲データで通しの動作（検出・リザルト・自己ベスト・再接続・ジャケット取得とキャッシュ）を確認しています。実際の DJMAX RESPECT V（Windows）では、65 プレイ分のログ（2026-11-30〜12-23）で、すべてのプレイ画面を認識できていることを確認しています。
 
-プレイ記録の OCR は、8B・SC・1920×1080 のリザルト画面のスクリーンショット 2 枚で、スコア・全 12 行の判定・BEST COMBO・DJ POWER・DJ CLASS・SPEED・NEW RECORD を正しく読めることを確認しています。画面キャプチャを含む通しの動作は、キャプチャだけをスクリーンショットに差し替えたテストで確認しました（実際のプレイ中のキャプチャは未確認）。
+プレイ記録の OCR は、8B・SC・1920×1080 のリザルト画面のスクリーンショット 2 枚で、スコア・全 12 行の判定・BEST COMBO・DJ POWER・DJ CLASS・SPEED・NEW RECORD を正しく読めることを確認しています。画面キャプチャを含む通しの動作は、キャプチャだけをスクリーンショットに差し替えたテストで確認しました。実際のプレイの記録でも、105 プレイ分の判定数が正しく読めています（→ 下のセッションの累計）。
 
 リングの周りの数字（MAX 100%・MAX 1~90%・BREAK・BEST COMBO）は判定数の割合で位置が変わるため、見出しの文字を探してその上の数字を読みます。この読み方は、4B・NORMAL・1920×1080 のスクリーンショット 1 枚と、その画像の見出しを別の位置に動かした画像で確認しています（8B の 2 枚はこの読み方に変える前の確認で、変えたあとは未確認）。5B / 6B や他の解像度、NEW RECORD が出ないリザルト画面は未確認です。exe 版（OCR 入り）は、スクリーンショットの `--ocr-test` の結果が Python 版と一致することと、起動時に OCR が有効になることを確認しています。
 
@@ -641,3 +671,10 @@ DJ CLASS は、V-Archive Open API の Wiki にある応答の形を再現した�
 
 - [Overmax](https://github.com/orphera/overmax)（楽曲の認識と IPC）
 - [V-Archive](https://v-archive.net)（楽曲データ・ジャケット画像・DJ CLASS・DJ POWER。[Open API](https://github.com/djmax-in/openapi/wiki)）
+- [DJMAX/TAPSONICシリーズ攻略wiki](https://w.atwiki.jp/djmaxinfo/)（`song_titles.json` の曲名の表記）
+
+## ライセンス
+
+[MIT License](LICENSE) です。exe に入っているライブラリには、それぞれのライセンスが適用されます（リリースの `LICENSES.txt`）。
+
+DJMAX RESPECT V の名前・画像などの権利は、それぞれの権利者にあります。ゲームの画像は、このリポジトリと exe に入れていません。MAX COMBO / PERFECT PLAY のマークと収録DLC のバッジは、ゲームの表示に似せて描いたものです

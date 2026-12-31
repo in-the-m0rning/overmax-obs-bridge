@@ -16,8 +16,9 @@ bridge.ini
 # DJ CLASS の設定（トークンを書くことがあるので commit しない。見本は varchive.example.json）
 varchive.json
 
-# DJ CLASS のエンブレム画像（ゲームの画像なので commit しない。各自で置く）
+# DJ CLASS のエンブレムと、差し替え用のジャケット（ゲームの画像なので commit しない。各自で置く）
 djclass_emblems/
+jackets/
 
 # ビルド（build_exe.bat）
 build/

@@ -41,7 +41,15 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 
 ## exe で動かす
 
-Python を入れていない PC で使うときは、1 つの exe にまとめられます。
+Python を入れていない PC では、1 つにまとめた exe で動かせます。
+
+`main` ブランチが更新されると、GitHub Actions が exe をビルドして[リリース](https://github.com/in-the-m0rning/overmax-obs-bridge/releases/latest)に載せます。`overmax_obs_bridge.exe` をダウンロードして、好きなフォルダに置いてダブルクリックで起動してください。新しくするときは、ブリッジを終了してから exe だけを上書きします（設定やプレイ記録はそのまま残ります）。
+
+- タグは `v2026.12.30-1` のような、ビルドした日付（日本時間）とその日の連番です。リリースには前回からの変更内容が載ります
+- README など、exe の中身に関わらないファイルだけの更新ではリリースを作りません
+- 手動でビルドし直すときは、GitHub の「Actions」→「exe のリリース」→「Run workflow」で `main` を選んで実行します
+
+自分の PC でビルドするときは次のようにします。
 
 1. Python 3.8〜3.12 が入っている PC で `build_exe.bat` を実行する（初回は PyInstaller と OCR のパッケージ（約 300 MB）を `build\venv` にダウンロードするのでネット接続が必要）。Python 3.13 以降しか無い PC でもビルドはできますが、OCR の入っていない exe になります（最後に `OCR: NOT included` と表示されます）
 2. `dist\overmax_obs_bridge.exe` ができるので、好きなフォルダに置いてダブルクリックで起動する。オプションはショートカットのリンク先の後ろに付ける
@@ -61,6 +69,7 @@ Python を入れていない PC で使うときは、1 つの exe にまとめ�
 | `varchive.example.json` | [DJ CLASS](#dj-classdjclasshtml) の設定ファイルの見本 |
 | `bridge/` | ブリッジ本体のプログラム |
 | `build_exe.bat` / `requirements-ocr.txt` | [exe のビルド](#exe-で動かす) / [OCR](#ocr-の準備) の追加パッケージ |
+| `.github/workflows/release.yml` | [exe の自動ビルドとリリース](#exe-で動かす)（GitHub Actions） |
 
 設定ファイル（`bridge.ini`・`varchive.json`）、`djclass_emblems/`・`jackets/`、出力されるファイルは、`start_bridge.bat` と同じフォルダに置かれます。このあとの説明に出てくる HTML・CSS は、すべて `web/` の中のファイルです。
 

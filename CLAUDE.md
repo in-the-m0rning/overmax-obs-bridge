@@ -14,7 +14,7 @@ Overmax (127.0.0.1:30110, SSE GET /events + JSON-RPC POST /rpc)
 
 - Python 3.8 以降・標準ライブラリのみ（`from __future__ import annotations` で 3.8 互換を保つ。外部パッケージは追加しない）
   - 例外はプレイ記録の OCR（`bridge/ocr/`）だけで、任意機能として `requirements-ocr.txt` のパッケージ（mss・Pillow・rapidocr-onnxruntime。Python 3.12 まで）を使う。パッケージが無くてもブリッジは動き、プレイ記録は Overmax から取れる列だけになる。OCR 以外の機能には外部パッケージを使わない（NEW RECORD のスクリーンショットも、mss・Pillow ではなく ctypes の GDI と zlib で撮って PNG にしている）
-- ビルド・lint・自動テストは無い。Python の変更は pyright の型チェックを必ず通す（「型チェック」を参照）。コメント・ログ・UI 文言はすべて日本語
+- lint・自動テストは無い（GitHub Actions は exe のビルドとリリースだけ。「自動リリース」を参照）。Python の変更は pyright の型チェックを必ず通す（「型チェック」を参照）。コメント・ログ・UI 文言はすべて日本語
 
 ## コマンド
 
@@ -29,6 +29,7 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 - `web/` の HTML・CSS はリクエストのたびに読み直すので、編集は OBS ソースの「更新」で反映される（再起動は不要）。Python 側の変更はブリッジの再起動が必要
 - **exe 版**（`build_exe.bat`、PyInstaller の onefile）: `SCRIPT_DIR` は exe のあるフォルダ（`sys.frozen` のとき `sys.executable` 基準）で、出力ファイル・`jackets/`・`cache/` の探索はここ（スクリプトのときは `overmax_obs_bridge.py` のあるフォルダ。`bridge/paths.py` の 1 つ上なので、`paths.py` を別の階層に移すとずれる）。`web/` と `song_titles.json` は exe に同梱（`BUNDLE_DIR` = `sys._MEIPASS`）し、`resource_file("web/panel.html")` のように呼ぶと、exe の横にある同名ファイル（`web/` は付けない）を優先する。配信するファイルは `web/` に置いて `resource_file()` を通す（`web/` はフォルダごと同梱されるので `build_exe.bat` の変更は不要。`web/` の外に置くファイルは `--add-data` に追加する）。バッチは cmd の文字コードで化けないよう ASCII だけで書く。`build_exe.bat` は `build\venv` に `requirements-ocr.txt` も入れ、`--collect-all rapidocr_onnxruntime`（パッケージ内の OCR モデルと設定ファイル）をつけて OCR ごと exe に入れる（約 100 MB）。rapidocr-onnxruntime は Python 3.8〜3.12 なので、バッチは `py -3.12`〜`-3.8` を優先して venv を作る。入れられなかったら警告を出して OCR なしでビルドし、その exe は起動時と `--ocr-test` で「この exe には OCR が入っていません」と案内する（`FROZEN` のときの分岐）。OCR 入りの exe の確認は、`--ocr-test` の出力が Python 版と一致するかで見る
+- **自動リリース**（`.github/workflows/release.yml`）: `main` への push で `build_exe.bat` を実行し、`v日付-連番`（日本時間）のタグで GitHub のリリースに exe を載せる。exe の中身に関わるファイルが変わったときだけ動くので、`web/`・`bridge/` の外に exe に入れるファイルを増やしたら、`--add-data` と一緒にワークフローの `paths` にも足す。`build_exe.bat` は OCR を入れられなくても成功で終わるため、ワークフロー側で exe の `--ocr-test` の終了コード（1 = OCR が動かない、2 = 動いたが検証 NG）と、起動して各ページを配信できることを確かめてからリリースする。`--ocr-test` の終了コード・配信するパス・`build\venv` の場所を変えたら、ワークフローも直す。変更内容にはコミットの件名がそのまま載る
 - 動作確認には Overmax 本体（または IPC サーバー）が必要。届いたイベントは `bridge_events.log`（JSONL、1MB で `.1` にローテート）に記録されるので、イベントの形を確認するときや不具合を調べるときはまずこれを見る
 
 ## 型チェック（pyright / Pylance）

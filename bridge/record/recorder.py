@@ -20,7 +20,7 @@ from .writer import PlayRecordWriter
 
 
 # これ未満の RATE は、Overmax がリザルトを無効として扱い、選曲画面の自己ベストも 0% として届ける（実ログで確認）。
-# 自己ベストと比べられず、表示しても選曲画面に戻ると消えるので、OCR で読めても表示には使わない（README の「80% 未満」）。
+# 自己ベストと比べられず、表示しても選曲画面に戻ると消えるので、OCR で読めても表示には使わない（docs/records.md の「NEW RECORD の判定」）。
 # プレイ記録の NEW RECORD も、自己ベストとの比較では決めず、画面の NEW RECORD の帯だけで決める
 MIN_VALID_RATE = 80.0
 

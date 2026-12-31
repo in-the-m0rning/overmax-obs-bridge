@@ -12,7 +12,7 @@ from ..state import BridgeState, DjPower
 from ..util import fmt_power, log
 from .client import VArchiveClient
 
-DEFAULT_DJCLASS_INTERVAL = 60.0         # V-Archive に全ボタンを問い合わせ直す間隔（秒）
+DEFAULT_DJCLASS_INTERVAL = 600.0        # V-Archive に全ボタンを問い合わせ直す間隔（秒）。個人が運営しているサービスなので短くしない
 
 
 class DjClassFetcher:
@@ -20,7 +20,8 @@ class DjClassFetcher:
 
     - 起動時に全ボタンを取り、その後は interval 秒ごとに取り直す。今のボタン数を先に取る
     - 譜面ごとの DJ POWER は、最初だけ全部の記録を取り、2 回目からは前回より後に更新された記録だけを取る
-    - 自己ベストを更新した（NEW RECORD の）リザルトから選曲画面に戻ったら、そのボタン数をすぐ取り直す。
+    - 自己ベストを更新した（NEW RECORD の）リザルトから選曲画面に戻ったら、そのボタン数をすぐ取り直す。V-Archive への登録が
+      遅れることがあるので、そのあと PB_CHECK_FOR 秒のあいだは、そのボタン数だけ PB_CHECK_SEC 秒ごとに取り直す。
       記録を更新していないプレイでは DJ POWER は変わらないので、取り直さない
     - V-Archive は同時に呼ぶと 429 を返すことがあるので、必ず 1 件ずつ順番に呼ぶ
     """
@@ -28,6 +29,8 @@ class DjClassFetcher:
     RETRY_SEC = 60.0      # 取得に失敗したボタンを再試行するまで（秒）
     BACKOFF_429 = 60.0    # 429 Too Many Requests のあと、すべての問い合わせを止める時間（秒）
     GAP = 0.3             # 続けて呼ぶときの間隔（秒）
+    PB_CHECK_SEC = 60.0   # 自己ベストを更新したボタン数を取り直す間隔（秒）
+    PB_CHECK_FOR = 300.0  # ↑ を続ける時間（秒）。過ぎたら interval に戻る
 
     def __init__(self, state: BridgeState, client: VArchiveClient, interval: float) -> None:
         self.state = state
@@ -134,12 +137,14 @@ class DjClassFetcher:
         jobs = [(fetch, m) for fetch in (self.fetch_mode, self.fetch_powers) for m in DJCLASS_MODES]
         due = {job: 0.0 for job in jobs}  # 次に取る時刻（time.monotonic）
         seen_pb, _ = self.state.pb_return()
+        pb_until: Dict[str, float] = {}  # 自己ベストを更新したボタン数を、短い間隔で取り直す期限（time.monotonic）
         while not stop.is_set():
             now = time.monotonic()
             pb_seq, pb_mode = self.state.pb_return()
             if pb_seq != seen_pb:
                 seen_pb = pb_seq
                 if pb_mode in DJCLASS_MODES:
+                    pb_until[pb_mode] = now + self.PB_CHECK_FOR
                     log(f"DJ CLASS・DJ POWER {pb_mode}: 自己ベストを更新して選曲画面に戻ったので取り直します")
                     for job in jobs:
                         if job[1] == pb_mode:
@@ -156,5 +161,7 @@ class DjClassFetcher:
             except Exception as e:  # noqa: BLE001 - 取得の失敗でブリッジ本体を止めない
                 log(f"V-Archive からの取得中にエラーが起きました（{mode}）: {e!r}")
                 wait = self.RETRY_SEC
+            if time.monotonic() < pb_until.get(mode, 0.0):
+                wait = min(wait, self.PB_CHECK_SEC)
             due[job] = time.monotonic() + wait
             stop.wait(self.GAP)

@@ -9,6 +9,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 from ..djclass import DJCLASS_TIERS
 from ..paths import BUNDLE_DIR, SCRIPT_DIR, resource_file
@@ -16,6 +17,7 @@ from ..state import BridgeState
 from .jacket import JacketStore, image_type
 from .websocket import serve_state
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 EMBLEM_DIR_NAME = "djclass_emblems"      # エンブレム画像を置くフォルダ（SCRIPT_DIR の下。ゲームの画像なので同梱しない）
 
 
@@ -50,6 +52,21 @@ def web_version(html_path: Optional[Path]) -> str:
     return digest.hexdigest()[:12]
 
 
+def is_own_page(host: Optional[str], origin: Optional[str]) -> bool:
+    """このブリッジが配信したページからの要求か（引数は Host と Origin のヘッダー）。
+
+    127.0.0.1 で待ち受けていても、同じ PC のブラウザで開いた外部のサイトからは要求が届く。ニックネームやプレイの内容を
+    読まれないよう、WebSocket（CORS の制限を受けない）は Origin で、名前を 127.0.0.1 に向け直したサイト（DNS リバインディング）は
+    Host で見分けて断る。ブラウザ以外（curl など）は Origin をつけないので、そのまま通る"""
+    if host is None:
+        return origin is None
+    try:
+        name = urlsplit(f"//{host}").hostname
+    except ValueError:
+        return False
+    return name in LOCAL_HOSTS and origin in (None, f"http://{host}")
+
+
 def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketStore):
     class Handler(BaseHTTPRequestHandler):
         server_version = "OvermaxObsBridge/1.1"
@@ -59,7 +76,6 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 
@@ -102,6 +118,9 @@ def make_handler(state: BridgeState, html_path: Optional[Path], jackets: JacketS
             self._send(200, ctype, body)
 
         def do_GET(self) -> None:  # noqa: N802
+            if not is_own_page(self.headers.get("Host"), self.headers.get("Origin")):
+                self._send(403, "text/plain; charset=utf-8", "ほかのサイトからは読み込めません".encode("utf-8"))
+                return
             path = self.path.split("?", 1)[0]
             if path in ("/", "/overlay", "/overlay.html"):
                 self._send_file(html_path or resource_file("web/overlay.html"))

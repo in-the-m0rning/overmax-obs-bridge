@@ -96,6 +96,12 @@ HTML・CSS の決まり（HTML 間で重複している処理、色分けの仕�
 
 ## 新しい項目を追加するとき
 
-楽曲の項目は `OvermaxClient.build_song` → `/state.json` → 各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `bridge/output/text.py` の `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら README の表も更新する。配信する HTML・CSS・JS を増やすときは、`web/` に置いて `bridge/output/server.py` の `do_GET` にパスを追加する。
+楽曲の項目は `OvermaxClient.build_song` → `/state.json` → 各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `bridge/output/text.py` の `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら `docs/` の表も更新する（下の「説明書」を参照）。配信する HTML・CSS・JS を増やすときは、`web/` に置いて `bridge/output/server.py` の `do_GET` にパスを追加する。
 
-プレイ記録の列を増やすときは `RECORD_COLUMNS`（`bridge/record/writer.py`）と `PlayRecorder.build_row` に追加し、README の「記録される列」の表も更新する（列の構成が変わると、ユーザーの既存の CSV は別名に移される）。
+プレイ記録の列を増やすときは `RECORD_COLUMNS`（`bridge/record/writer.py`）と `PlayRecorder.build_row` に追加し、`docs/records.md` の「記録される列」の表も更新する（列の構成が変わると、ユーザーの既存の CSV は別名に移される）。
+
+## 説明書（`README.md` と `docs/`）
+
+- `README.md` には、使い始めるのに必要なこと（用意するもの・手順・主な設定・よくある問題）だけを書き、100 行ほどに保つ。細かい動作・一覧表・開発者向けの話は `docs/` に書いて、README からはリンクする
+- `docs/` の分け方: `setup.md`（起動と設定）、`panels.md`（パネルと楽曲カード・URL パラメータ・テーマ）、`djclass.md`（DJ CLASS・DJ POWER）、`records.md`（NEW RECORD の判定・プレイ記録・累計・スクリーンショット）、`customize.md`（曲名・色・ジャケット）、`reference.md`（コマンドラインオプション・出力ファイル・HTTP のパス・通信する相手）、`troubleshooting.md`、`development.md`（構成・ビルド・確認できていること）
+- 見出しを変えたら、ほかのファイルからの `#見出し` のリンクも直す

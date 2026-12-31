@@ -6,7 +6,7 @@
     theme=winvista   Windows Vista 風（黒いガラス・青緑の光）
 
   部品の並びと大きさは theme=aero と同じで、各 HTML の :root.theme-aero … の規則をそのまま使います（<html> には theme-aero と theme-win9x などの両方がつく）。
-  ここで上書きするのは、色・形・フォントだけです。窓の枠・地・アイコンは背景画像側にあります。
+  ここで上書きするのは、色・形・フォントだけです。窓の枠・地・アイコンは背景画像側にあります（frame=1 をつけたときだけ、このファイルの最後の規則で描きます）。
   ボタン数・難易度・ランクの色は colors.css の --c / --tier のままです。
 */
 
@@ -255,3 +255,91 @@
                             color-mix(in srgb, var(--c), #000 28%) 50%, color-mix(in srgb, var(--c), #000 6%) 100%);
 }
 :root.theme-aero.theme-winvista #status { color: #FFFFFF; text-shadow: 0 0 4px #000, 0 0 4px #000; }
+
+/* ═══ frame=1: 窓の枠と地（背景画像を使わないとき） ═════════════
+   JS が <html> に framed をつけたときだけ、枠・地・アイコン・ボタンを #panel に描く。theme=aero の分もここにある（5 つのパネルで共通なので）。
+   寸法は、作者の配信レイアウトの背景画像にある窓と同じ。部品の並びはこの寸法に合わせてあるので、framed でも変わらない。
+     #panel          枠とタイトルバー（win9x では地も）
+     #panel::before  地（win9x ではタイトルバー）
+     #panel::after   アイコンとボタン（aero と winvista ではガラスの光の筋も）
+   後ろの映像によらず文字が読めるよう、どれも不透明にする。アイコンとボタンは似せて描いた SVG で、Windows の画像は使わない */
+:root.theme-aero.framed {
+  --f-top: 31px; --f-icon-y: 6px;
+  --f-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><circle cx='9' cy='9' r='8.4' fill='%23F7941D' stroke='%239A5200' stroke-width='1.2'/><path d='M7 12.2V5.2l5.4-1.1v7' fill='none' stroke='%23fff' stroke-width='1.5'/><path d='M7 6l5.4-1.1' stroke='%23fff' stroke-width='2.2'/><ellipse cx='5.7' cy='12.3' rx='1.9' ry='1.5' fill='%23fff'/><ellipse cx='11.1' cy='11.2' rx='1.9' ry='1.5' fill='%23fff'/></svg>");
+}
+:root.theme-aero.framed:has(#above) { --f-top: 30px; --f-icon-y: 5px; }
+/* DJ CLASS はメダル、累計は棒グラフ */
+:root.theme-aero.framed:has(#emblem-box) {
+  --f-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><path d='M4.2 0h3.6l2 6.4H6.6z' fill='%233C8EDB' stroke='%23184F86' stroke-width='.8'/><path d='M13.8 0h-3.6l-2 6.4h3.2z' fill='%2363AEEF' stroke='%23184F86' stroke-width='.8'/><circle cx='9' cy='11.6' r='5.7' fill='%23FFC533' stroke='%239A6500' stroke-width='1.1'/><path d='M9 8.1l1.1 2.3 2.5.3-1.8 1.8.4 2.5L9 13.8 6.8 15l.4-2.5-1.8-1.8 2.5-.3z' fill='%23fff'/></svg>");
+}
+:root.theme-aero.framed:has(#ring) {
+  --f-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><g stroke-width='1'><path d='M.5 10.5h4v6h-4z' fill='%233C8EDB' stroke='%23184F86'/><path d='M6.5 6.5h4v10h-4z' fill='%237AC52E' stroke='%233C7A08'/><path d='M12.5 1.5h4v15h-4z' fill='%23F7941D' stroke='%239A5200'/></g></svg>");
+}
+:root.theme-aero.framed #panel { isolation: isolate; border-radius: 8px; }  /* isolation: 下の z-index: -1 を、このパネルの地の上・中身の下にとどめる */
+:root.theme-aero.framed #panel::before, :root.theme-aero.framed #panel::after { content: ""; position: absolute; z-index: -1; pointer-events: none; }
+:root.theme-aero.framed #panel::before { left: 7px; right: 7px; top: var(--f-top); bottom: 7px; border-radius: 2px; }
+:root.theme-aero.framed #panel::after { inset: 0; border-radius: inherit; }
+
+/* aero: 水色のガラス */
+:root.theme-aero.framed #panel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .66) 0, rgba(255, 255, 255, .34) 15px, rgba(255, 255, 255, 0) 16px),
+              linear-gradient(100deg, #5FAEE0 0, #8CCBEC 45%, #7DC4E8 100%);
+  box-shadow: inset 0 0 0 1px #2C6C98, inset 0 0 0 2px rgba(255, 255, 255, .72);
+}
+:root.theme-aero.framed #panel::before {
+  background: radial-gradient(ellipse at 50% 115%, rgba(255, 255, 255, .75) 0, rgba(255, 255, 255, 0) 60%),
+              linear-gradient(180deg, #DDF0F9 0, #CBE6F4 46%, #ACD8EF 50%, #BEE3F5 100%);
+  box-shadow: 0 0 0 1px #4A7590, 0 0 0 2px rgba(255, 255, 255, .60);
+}
+:root.theme-aero.framed #panel::after {
+  --f-buttons: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 105 20'><defs><linearGradient id='g' x2='0' y2='1'><stop stop-color='%23F2F8FC'/><stop offset='.47' stop-color='%23CFE3EF'/><stop offset='.5' stop-color='%23A3C6DC'/><stop offset='1' stop-color='%23CDE6F3'/></linearGradient><linearGradient id='r' x2='0' y2='1'><stop stop-color='%23EDB3A4'/><stop offset='.47' stop-color='%23D5745C'/><stop offset='.5' stop-color='%23B92E10'/><stop offset='1' stop-color='%23E58A5C'/></linearGradient></defs><path d='M.5 0v15.5a4 4 0 0 0 4 4H59V0z' fill='url(%23g)'/><path d='M59 0v19.5h41.5a4 4 0 0 0 4-4V0z' fill='url(%23r)'/><path d='M.5 0v15.5a4 4 0 0 0 4 4h96a4 4 0 0 0 4-4V0M29.5 0v19M58.5 0v19' fill='none' stroke='%23345F7C'/><g fill='%23fff' stroke='%23405468'><path d='M10.5 10.5h9v3h-9z'/><path fill-rule='evenodd' d='M38.5 5.5h11v9h-11zM41.5 8.5v3h5v-3z'/></g><path d='M77.5 6l8 7.5m0-7.5l-8 7.5' stroke='%23405468' stroke-width='4.6'/><path d='M77.9 6.4l7.2 6.7m0-6.7l-7.2 6.7' stroke='%23fff' stroke-width='2.6'/></svg>");
+  background: var(--f-icon) 11px var(--f-icon-y) / 18px 18px no-repeat, var(--f-buttons) right 8px top 1px / 105px 20px no-repeat,
+              linear-gradient(114deg, transparent 8%, rgba(255, 255, 255, .36) 8.2% 15%, transparent 15.2% 17.5%, rgba(255, 255, 255, .22) 17.7% 20%, transparent 20.2% 54%,
+                                      rgba(255, 255, 255, .30) 54.2% 64%, transparent 64.2% 67%, rgba(255, 255, 255, .18) 67.2% 70%, transparent 70.2%);
+}
+
+/* win9x: 灰色の地と、紺から青へ変わるタイトルバー */
+:root.theme-aero.theme-win9x.framed {
+  --f-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><path d='M5 0h6v1h2v1h1v1h1v2h1v6h-1v2h-1v1h-1v1h-2v1H5v-1H3v-1H2v-1H1v-2H0V5h1V3h1V2h1V1h2z'/><path d='M5 1h6v1h2v1h1v2h1v6h-1v2h-1v1h-2v1H5v-1H3v-1H2v-2H1V5h1V3h1V2h2z' fill='%23C0C0C0'/><path d='M7 1h3v4H7z' fill='%230FF'/><path d='M10 2h3v1h1v1h-2v1h-2z' fill='%23FF0'/><path d='M6 11h3v4H6z' fill='%230FF'/><path d='M3 12h3v3H5v-1H3z' fill='%23F0F'/><path d='M5 5h6v6H5z'/><path d='M6 6h4v4H6z' fill='%23808080'/><path d='M7 7h2v2H7z' fill='%23FFF'/></svg>");
+}
+:root.theme-aero.theme-win9x.framed:has(#emblem-box) {
+  --f-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><path d='M3 0h10v1h3v5h-1v1h-2v1h-1v1h-2v3h2v1h1v3H3v-3h1v-1h2V9H4V8H3V7H1V6H0V1h3z'/><path d='M4 1h8v6h-1v1H5V7H4zM7 9h2v4H7zM4 13h8v2H4zM1 2h2v3H1zM13 2h2v3h-2z' fill='%23FF0'/><path d='M10 1h2v6h-1v1h-2V7h1zM8 9h1v4H8zM4 14h8v1H4z' fill='%23808000'/><path d='M5 2h1v4H5z' fill='%23FFF'/><path d='M2 3h1v1H2zM13 3h1v1h-1z'/></svg>");
+}
+:root.theme-aero.theme-win9x.framed:has(#ring) {
+  --f-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><path d='M0 0h16v16H0z'/><path d='M1 1h14v14H1z' fill='%23FFF'/><path d='M2 9h3v5H2z' fill='%2300F'/><path d='M6 6h3v8H6z' fill='%23008000'/><path d='M10 3h3v11h-3z' fill='%23F00'/></svg>");
+}
+:root.theme-aero.theme-win9x.framed #panel { border-radius: 0; background: #C0C0C0; box-shadow: inset -1px -1px 0 #0A0A0A, inset 1px 1px 0 #DFDFDF, inset -2px -2px 0 #808080, inset 2px 2px 0 #FFFFFF; }
+:root.theme-aero.theme-win9x.framed #panel::before { left: 4px; right: 4px; top: 4px; bottom: auto; height: calc(var(--f-top) - 8px); border-radius: 0; background: linear-gradient(90deg, #000080 0, #1084D0 100%); box-shadow: none; }
+:root.theme-aero.theme-win9x.framed #panel::after {
+  --f-buttons: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' xmlns:x='http://www.w3.org/1999/xlink' viewBox='0 0 62 18' shape-rendering='crispEdges'><defs><g id='b'><path d='M0 0h20v18H0z' fill='%230A0A0A'/><path d='M0 0h19v17H0z' fill='%23FFF'/><path d='M1 1h18v16H1z' fill='%23808080'/><path d='M1 1h17v15H1z' fill='%23C0C0C0'/></g></defs><use x:href='%23b'/><use x:href='%23b' x='20'/><use x:href='%23b' x='42'/><path d='M5 12h7v2H5zM24 3h11v11H24zM47 4h2v1h1v1h1v1h2V6h1V5h1V4h2v1h-1v1h-1v1h-1v1h-1v1h1v1h1v1h1v1h1v1h-2v-1h-1v-1h-1v-1h-2v1h-1v1h-1v1h-2v-1h1v-1h1v-1h1V9h1V8h-1V7h-1V6h-1V5h-1z'/><path d='M25 5h9v8h-9z' fill='%23C0C0C0'/></svg>");
+  background: var(--f-icon) 12px calc(var(--f-icon-y) + 2px) / 16px 16px no-repeat, var(--f-buttons) right 7px top 6px / 62px 18px no-repeat;
+}
+
+/* winxp: 青い枠とベージュの地 */
+:root.theme-aero.theme-winxp.framed #panel {
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, #2962D6 0, #3F96FF 1px, #1968EF 3px, #0453DC 6px, #0250D8 12px, #0459E5 18px, #0867F7 25px, #0A6CFC 27px, #0556E0 29px, #0249C6 31px) 0 0 / 100% 31px no-repeat, #0855DD;
+  box-shadow: inset 1px 0 0 #0834D5, inset -1px -1px 0 #00138C, inset -2px -2px 0 #003BDA;
+}
+:root.theme-aero.theme-winxp.framed #panel::before { left: 4px; right: 4px; bottom: 4px; border-radius: 0; background: #ECE9D8; box-shadow: none; }
+:root.theme-aero.theme-winxp.framed #panel::after {
+  --f-buttons: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 67 21'><defs><linearGradient id='g' x2='1' y2='1'><stop stop-color='%236FA0F5'/><stop offset='.35' stop-color='%232F63DE'/><stop offset='1' stop-color='%231550D8'/></linearGradient><linearGradient id='r' x2='1' y2='1'><stop stop-color='%23F0A080'/><stop offset='.35' stop-color='%23DE5A2C'/><stop offset='1' stop-color='%23C8400C'/></linearGradient></defs><g stroke='%23FFF' stroke-opacity='.85'><rect x='.5' y='.5' width='20' height='20' rx='3' fill='url(%23g)'/><rect x='23.5' y='.5' width='20' height='20' rx='3' fill='url(%23g)'/><rect x='46.5' y='.5' width='20' height='20' rx='3' fill='url(%23r)'/></g><path d='M4 13h7v3H4z' fill='%23FFF'/><path fill-rule='evenodd' d='M27 4h13v12H27zM28.5 7v7.5h10V7z' fill='%23FFF'/><path d='M51.5 5.5l10 10m0-10l-10 10' stroke='%23FFF' stroke-width='2.6'/></svg>");
+  background: var(--f-icon) 11px var(--f-icon-y) / 18px 18px no-repeat, var(--f-buttons) right 8px top 5px / 67px 21px no-repeat;
+}
+
+/* winvista: 黒いガラスと、下からの青緑の光 */
+:root.theme-aero.theme-winvista.framed #panel {
+  background: linear-gradient(180deg, rgba(200, 235, 232, .56) 0, rgba(160, 205, 202, .40) 15px, rgba(160, 205, 202, 0) 16px),
+              linear-gradient(100deg, #0F3B40 0, #1E5552 45%, #175A50 100%);
+  box-shadow: inset 0 0 0 1px #04161A, inset 0 0 0 2px rgba(190, 240, 232, .50);
+}
+:root.theme-aero.theme-winvista.framed #panel::before {
+  background: radial-gradient(ellipse 48% 78% at 50% 104%, rgba(44, 150, 138, .95) 0, rgba(44, 150, 138, 0) 100%),
+              linear-gradient(180deg, #4F7C8C 0, #22505F 46%, #06222C 50%, #0A333C 100%);
+  box-shadow: 0 0 0 1px #0A1C20, 0 0 0 2px rgba(150, 215, 205, .50);
+}
+:root.theme-aero.theme-winvista.framed #panel::after {
+  --f-buttons: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 105 20'><defs><linearGradient id='g' x2='0' y2='1'><stop stop-color='%23A9C4C2'/><stop offset='.47' stop-color='%236A8F8D'/><stop offset='.5' stop-color='%231C4A4A'/><stop offset='1' stop-color='%233C7A74'/></linearGradient><linearGradient id='r' x2='0' y2='1'><stop stop-color='%23E0A090'/><stop offset='.47' stop-color='%23C45A44'/><stop offset='.5' stop-color='%239A1C08'/><stop offset='1' stop-color='%23DA6E44'/></linearGradient></defs><path d='M.5 0v15.5a4 4 0 0 0 4 4H59V0z' fill='url(%23g)'/><path d='M59 0v19.5h41.5a4 4 0 0 0 4-4V0z' fill='url(%23r)'/><path d='M.5 0v15.5a4 4 0 0 0 4 4h96a4 4 0 0 0 4-4V0M29.5 0v19M58.5 0v19' fill='none' stroke='%2304161A'/><g fill='%23fff' stroke='%2310282C'><path d='M10.5 10.5h9v3h-9z'/><path fill-rule='evenodd' d='M38.5 5.5h11v9h-11zM41.5 8.5v3h5v-3z'/></g><path d='M77.5 6l8 7.5m0-7.5l-8 7.5' stroke='%2310282C' stroke-width='4.6'/><path d='M77.9 6.4l7.2 6.7m0-6.7l-7.2 6.7' stroke='%23fff' stroke-width='2.6'/></svg>");
+  background: var(--f-icon) 11px var(--f-icon-y) / 18px 18px no-repeat, var(--f-buttons) right 8px top 1px / 105px 20px no-repeat,
+              linear-gradient(114deg, transparent 32%, rgba(255, 255, 255, .09) 32.2% 45%, transparent 45.2% 48%, rgba(255, 255, 255, .06) 48.2% 53%, transparent 53.2%);
+}

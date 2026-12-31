@@ -52,5 +52,9 @@ paths:
     - `themes.css` の `--dot`（輪郭のなめらかさをなくす SVG フィルター）は、字形を内蔵していない文字（ハングルなど）のためのもの。要素全体にかかるので、地のある部品は JS の `setLabel` が文字を `.t` で包み、`.t` だけにかける
     - この環境の外で見るときは、本物の MS UI ゴシックが要る。代わりのフォントでは字形の崩れを確かめられない
   - `win9x` の `#power-pct` は、バーの上で白・外で紺になるよう、`--pct`（JS が入れる割合）を境にしたグラデーションを文字の形に切り抜いている
+- **`frame=1`**（`theme` をつけた 5 つのパネルだけ。背景画像を持っていない人向け）: JS が `<html>` に `framed` をつけ、`themes.css` の最後の規則が窓の枠・地・アイコン・ボタンを `#panel` の背景と `::before`・`::after` に描く。aero の分も、5 つで共通なので各 HTML ではなく `themes.css` に置いている
+  - 寸法は背景画像の窓と同じ（`--f-top` は横 31px・縦 30px、枠は aero・winvista が 7px、winxp が 4px）。中身の並びは変えない。どのパネルかは `:has(#emblem-box)`（DJ CLASS）・`:has(#ring)`（累計）・`:has(#above)`（縦）で見分ける
+  - `::before`・`::after` は `z-index: -1` で中身の下に置く。`#panel` の `isolation: isolate` を外すと、`#panel` の背景の下に隠れる
+  - 後ろの映像で文字が読めなくならないよう、地は不透明にする。`frame` なしの表示は変えない（作者の配信レイアウトで使っている）
 - 難易度コードは `NM`/`HD`/`MX`/`SC`、ボタン数は `4B`/`5B`/`6B`/`8B`。overlay のカード左の帯は、難易度バッジの `--c` を `--accent` に写したもの
 - 見た目の確認には headless Chrome（`chrome.exe --headless=new --screenshot=... --window-size=692,216 --virtual-time-budget=6000 <URL>`）が使える。この環境の Edge は headless で起動直後に終了し、画像を保存しない

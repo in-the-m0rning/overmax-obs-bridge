@@ -140,7 +140,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 左のリングは、ゲームのリザルト画面と同じ描き方の判定の内訳です。12 時の位置から反時計回りに MAX 100%（黄から赤へのグラデーション）、MAX 1～90%（ピンク）の順で、BREAK の分は空きます。中央の数字は累計の RATE です。RATE は判定ごとに重みをつけた値なので、MAX 100% の割合（リングの黄の部分）とは一致しません。
 
 - OBS: ブラウザソース URL `http://127.0.0.1:30250/session`、幅 440・高さ 216
-- 大きさは [DJ CLASS パネル](djclass.md#dj-classdjclasshtml)と同じです。枠は背景画像側にあり、このパネルには描かれません
+- 大きさは [DJ CLASS パネル](djclass.md#dj-classdjclasshtml)と同じです。枠は背景画像側にあり、このパネルには描かれません（`theme` と一緒に [`frame=1`](panels.md#窓の枠と地も描くframe1) をつけると描きます）
 - Aero ガラス版と Windows 95/98・XP・Vista 風の横画面で、DJ CLASS と同時に出すときの位置は X1449・Y626（DJ CLASS の上）です。作者のレイアウトでは、チャットの枠を縮めて累計の枠を足した背景画像を使っています
 - 枠の無い背景画像では、DJ CLASS と同じ位置（既定の見た目は X1456・Y840、`theme` をつけたときは X1449・Y852）に置いて、OBS の表示・非表示で切り替えられます
 - 1 プレイも終えていないときは NOTES が 0、RATE と判定は「—」です。OCR が使えないときは、すべて「—」になります
@@ -153,6 +153,7 @@ py -3 overmax_obs_bridge.py --ocr-test "C:\path\to\result.jpg"
 | `colors=0` | 判定を色分けしない（リングは白の濃淡になる） |
 | `theme=aero` | [Aero ガラス版の配信レイアウト](panels.md#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする（幅 454・高さ 216） |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](panels.md#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする（幅 454・高さ 216） |
+| `frame=1` | `theme` と一緒に指定すると、[窓の枠と地も描く](panels.md#窓の枠と地も描くframe1)（背景画像が要らなくなる） |
 | `debug=1` | 値が無い理由と、読み取れなかったプレイの数を表示 |
 | `poll=400` | ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 

@@ -22,10 +22,11 @@
     poll=400                     ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150）
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
     theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
+    frame=1                      theme と一緒に指定すると、窓の枠と地も描く（背景画像を使わないとき。themes.css）
 
   判定の色は colors.css で変更できます。
 
-  theme=aero のとき: ソースは 幅 454 ・高さ 216 ／ 位置 X1449・Y626（チャットの枠を縮めた背景画像のとき。DJ CLASS と同じ場所なら Y852）。窓の枠とガラスは背景画像側にあり、地は透明です。
+  theme=aero のとき: ソースは 幅 454 ・高さ 216 ／ 位置 X1449・Y626（チャットの枠を縮めた背景画像のとき。DJ CLASS と同じ場所なら Y852）。窓の枠とガラスは背景画像側にあり、地は透明です。frame=1 ではソースが描きます。
   palette は使いません。NOTES の欄の色は accent で変えられます。
 -->
 <link rel="stylesheet" href="/colors.css">
@@ -181,6 +182,7 @@
   const WIN_THEMES = { aero: "#1C93D6", win9x: "#000080", winxp: "#245EDC", winvista: "#14857B" };
   const theme = q.get("theme") || "", AERO = Object.hasOwn(WIN_THEMES, theme);
   if (AERO) document.documentElement.classList.add("theme-aero", "theme-" + theme);
+  if (AERO && q.get("frame") === "1") document.documentElement.classList.add("framed");  // 窓の枠と地も描く（themes.css。背景画像を使わないとき）
   const accent = hex(q.get("accent")) || (AERO ? WIN_THEMES[theme] : PALETTES[q.get("palette")] || LIME);
   document.documentElement.style.setProperty("--accent", accent);
 

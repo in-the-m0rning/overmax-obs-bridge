@@ -79,6 +79,7 @@
 | `colors=0` | ボタン数とクラス名を色分けしない（アクセント色のバッジ・白い文字） |
 | `theme=aero` | [Aero ガラス版の配信レイアウト](panels.md#aero-ガラス版の配信レイアウトthemeaero)用の見た目にする |
 | `theme=win9x` / `winxp` / `winvista` | [Windows 95/98・XP・Vista 風の配信レイアウト](panels.md#windows-9598xpvista-風の配信レイアウトthemewin9x--winxp--winvista)用の見た目にする |
+| `frame=1` | `theme` と一緒に指定すると、[窓の枠と地も描く](panels.md#窓の枠と地も描くframe1)（背景画像が要らなくなる） |
 | `debug=1` | 未設定・未取得のときに状態を表示 |
 | `poll=400` | ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150） |
 

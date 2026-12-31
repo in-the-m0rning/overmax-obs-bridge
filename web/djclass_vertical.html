@@ -31,11 +31,12 @@
     poll=400                     ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150）
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
     theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
+    frame=1                      theme と一緒に指定すると、窓の枠と地も描く（背景画像を使わないとき。themes.css）
 
   ボタン数の色とクラス名の文字色（ランクごと）は colors.css で変更できます（ほかの HTML と共通）。
   エンブレムは、ブリッジと同じフォルダの djclass_emblems/ に置いた画像（{ランク}.png）を表示します。
 
-  theme=aero のとき: ソースは 幅 308 ・高さ 296 ／ 位置 X759・Y9。窓の枠とガラスは背景画像側にあり、地は透明です（見出しレイヤーは使わない）。
+  theme=aero のとき: ソースは 幅 308 ・高さ 296 ／ 位置 X759・Y9。窓の枠とガラスは背景画像側にあり、地は透明です。frame=1 ではソースが描きます（見出しレイヤーは使わない）。
   palette は使いません。DJ POWER の欄の色は accent で変えられます。
 -->
 <link rel="stylesheet" href="/colors.css">
@@ -264,6 +265,7 @@
   const WIN_THEMES = { aero: "#1C93D6", win9x: "#000080", winxp: "#245EDC", winvista: "#14857B" };
   const theme = q.get("theme") || "", AERO = Object.hasOwn(WIN_THEMES, theme);
   if (AERO) document.documentElement.classList.add("theme-aero", "theme-" + theme);
+  if (AERO && q.get("frame") === "1") document.documentElement.classList.add("framed");  // 窓の枠と地も描く（themes.css。背景画像を使わないとき）
   const accent = hex(q.get("accent")) || (AERO ? WIN_THEMES[theme] : PALETTES[q.get("palette")] || LIME);
   const root = document.documentElement.style;
   root.setProperty("--accent", accent);

@@ -31,6 +31,7 @@
     poll=400                     ブリッジからの通知（WebSocket）を使えないとき、状態を確認する間隔（ミリ秒。既定 400、最小 150）
     theme=aero                   Aero ガラスの配信レイアウト用の見た目（下の説明を参照）
     theme=win9x|winxp|winvista   Windows 95/98・XP・Vista 風の配信レイアウト用の見た目（大きさと位置は aero と同じ。themes.css）
+    frame=1                      theme と一緒に指定すると、窓の枠と地も描く（背景画像を使わないとき。themes.css）
 
   選曲中は、曲情報の代わりに、ブリッジを起動してからプレイした譜面の一覧を出します（まだ 1 回もプレイしていなければ、その旨だけを出します）。
   リザルト画面では、曲名と今回の RATE の下に、その譜面のプレイ記録（play_records.csv にある過去の分も）を新しい順に出します。
@@ -39,7 +40,7 @@
   収録DLC・ボタン数・難易度の色は colors.css で変更できます（overlay.html・panel.html と共通）。
   MAX COMBO と PERFECT PLAY（100.00%）のときは、BEST / RATE 欄の左にゲームと同じ見た目のマークが出ます（画像は colors.css の --mark）。
 
-  theme=aero のとき: ソースは 幅 738 ・高さ 296 ／ 位置 X13・Y9。窓の枠とガラスは背景画像側にあり、地は透明です（縦・見出しレイヤーは使わない）。
+  theme=aero のとき: ソースは 幅 738 ・高さ 296 ／ 位置 X13・Y9。窓の枠とガラスは背景画像側にあり、地は透明です。frame=1 ではソースが描きます（縦・見出しレイヤーは使わない）。
   palette は使いません。DJ POWER の欄はバーつきで、BEST / RATE と横に並びます。バーは、その譜面の最大の DJ POWER に対する割合です
   （DJ POWER を出さないときは、BEST / RATE 欄がバーつきになり、横いっぱいに出ます）。
 -->
@@ -428,6 +429,7 @@
   const WIN_THEMES = { aero: "#1C93D6", win9x: "#000080", winxp: "#245EDC", winvista: "#14857B" };
   const theme = q.get("theme") || "", AERO = Object.hasOwn(WIN_THEMES, theme);
   if (AERO) document.documentElement.classList.add("theme-aero", "theme-" + theme);
+  if (AERO && q.get("frame") === "1") document.documentElement.classList.add("framed");  // 窓の枠と地も描く（themes.css。背景画像を使わないとき）
   const accent = hex(q.get("accent")) || (AERO ? WIN_THEMES[theme] : PALETTES[q.get("palette")] || CYAN);
   const root = document.documentElement.style;
   root.setProperty("--accent", accent);

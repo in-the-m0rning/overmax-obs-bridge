@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import time
 
+from ..judge import JUDGE_COLUMNS
 from ..paths import FROZEN
-from .layout import JUDGE_LABELS
-from .reader import ResultReader, available, reconcile
+from .reader import ResultReader, available
+from .reconcile import reconcile
 
 
 def run_ocr_test(image_path: str) -> int:
@@ -29,7 +30,7 @@ def run_ocr_test(image_path: str) -> int:
     started = time.time()
     reading = ResultReader().read_result(im)
     print(f"画像: {image_path}  ({im.width}x{im.height}, 読み取り {time.time() - started:.1f} 秒)")
-    for label, value in zip(JUDGE_LABELS, reading["judge"]):
+    for label, value in zip(JUDGE_COLUMNS, reading["judge"]):
         print(f"  {label:<8}: {value}")
     for key in ("ring_max100", "ring_max1_90", "ring_break", "best_combo", "rate", "score",
                 "dj_power", "dj_class_point", "speed", "new_record_band", "rate_gain", "score_gain"):

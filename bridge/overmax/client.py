@@ -1,51 +1,27 @@
-"""Overmax クライアント（SSE 受信 + RPC）"""
+"""Overmax クライアント（SSE でイベントを受け取り、BridgeState に反映する）
+
+イベントの流れ:  run_forever（接続・再接続） → iter_sse（1 件ずつに分ける） → handle_event（種類ごとに反映）
+曲の情報の組み立てと、足りない楽曲情報の取得は song_info.py の SongBuilder。
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import threading
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Any, Dict, Iterator, Optional, Tuple
 
 from ..state import BridgeState, chart_key
 from ..util import log
-from .dlc import DLC_FULL_NAMES, load_dlc_names
 from .endpoint import resolve_endpoint
-from .titles import SongTitles
+from .event_log import EventLog
+from .song_info import SongBuilder
 
 # Windows のシステムプロキシ設定に localhost 通信が巻き込まれないよう、プロキシを無効化
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-# 楽曲情報（RPC get_song_info）を取得できなかったときの再試行の間隔（秒）。失敗のたびに倍にし、上限で止める
-INFO_RETRY_BASE = 0.5
-INFO_RETRY_MAX = 10.0
-
-
-class EventLog:
-    """Overmax から届いたイベントを 1 行ずつ記録する（表示がおかしいときの原因調査用）"""
-
-    def __init__(self, path: Path, max_bytes: int = 1_000_000) -> None:
-        self.path = path
-        self.max_bytes = max_bytes
-
-    def write(self, env: Dict[str, Any], state: "BridgeState") -> None:
-        line = json.dumps({
-            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "type": env.get("type"),
-            "payload": env.get("payload"),
-            "bridge_scene": state.snapshot()["display_scene"],
-        }, ensure_ascii=False)
-        try:
-            if self.path.exists() and self.path.stat().st_size > self.max_bytes:
-                os.replace(self.path, self.path.with_name(self.path.name + ".1"))
-            with self.path.open("a", encoding="utf-8") as f:
-                f.write(line + "\n")
-        except OSError:
-            pass
 
 
 class OvermaxClient:
@@ -54,15 +30,8 @@ class OvermaxClient:
         self.state = state
         self.base_url = ""
         self._rpc_id = 0
-        self._song_cache: Dict[int, Dict[str, Any]] = {}
-        # 楽曲情報の取得（info_loop）への依頼。_info_want は取得待ちの曲（最後に頼まれた 1 曲）
-        self._info_cond = threading.Condition()
-        self._info_want: Optional[int] = None
-        # 曲の組み立てから set_song までと、後から取れた楽曲情報の反映を順番に行うためのロック
-        # （組み立てた直後に情報が届いて反映され、そのあと空の曲で上書きされるのを防ぐ）
-        self._song_lock = threading.Lock()
-        self._dlc_names: Dict[str, str] = {}
-        self.titles = SongTitles()
+        self.songs = SongBuilder(state, lambda song_id: self.rpc("get_song_info", [song_id]))
+        # 同じ曲・同じ結果を何度もログに出さないための、最後に出した内容
         self._last_song_log: Optional[Tuple[Any, ...]] = None
         self._last_result_log: Optional[Tuple[Any, ...]] = None
         self.event_log: Optional[EventLog] = None
@@ -70,6 +39,7 @@ class OvermaxClient:
         self.launch_wait_until = 0.0
 
     def rpc(self, method: str, params: Optional[list] = None) -> Optional[Any]:
+        """Overmax の関数を呼ぶ。失敗したら None（応答を待つので、SSE のスレッドからは呼ばない）"""
         self._rpc_id += 1
         body = json.dumps(
             {"jsonrpc": "2.0", "id": self._rpc_id, "method": method, "params": params or []}
@@ -90,108 +60,6 @@ class OvermaxClient:
             return None
         return data.get("result") if isinstance(data, dict) else None
 
-    def song_info(self, song_id: int) -> Optional[Dict[str, Any]]:
-        """キャッシュにある楽曲情報を返す。無ければ取得を info_loop に頼んで None を返す（ここでは待たない）"""
-        with self._info_cond:
-            info = self._song_cache.get(song_id)
-            if info is None and self._info_want != song_id:
-                self._info_want = song_id
-                self._info_cond.notify()
-            return info
-
-    def info_loop(self, stop: threading.Event) -> None:
-        """楽曲情報（RPC get_song_info）を取得するスレッド。
-
-        SSE を受けるスレッドで RPC を待つと、Overmax の応答が遅いあいだ画面の切り替わりなどの処理まで止まり、
-        失敗するとその曲はパック・作曲者・レベルが空のまま（次のイベントまで再試行しない）だった。
-        取れるまで間隔を広げながら再試行し、取れたら今の曲に反映する（最後に頼まれた曲だけを追う）。
-        """
-        tries = 0
-        while not stop.is_set():
-            with self._info_cond:
-                while self._info_want is None and not stop.is_set():
-                    self._info_cond.wait(1.0)
-                song_id = self._info_want
-            if song_id is None:
-                continue
-            info = self.rpc("get_song_info", [song_id])
-            if isinstance(info, dict):
-                if tries:
-                    log(f"楽曲情報を取得しました (song_id={song_id}、{tries + 1} 回目)")
-                tries = 0
-                with self._song_lock:  # 曲の組み立て（_set_from）と同時に走らないようにする
-                    with self._info_cond:
-                        self._song_cache[song_id] = info
-                        if self._info_want == song_id:
-                            self._info_want = None
-                    self._fill_current_song(song_id, info)
-                continue
-            tries += 1
-            if tries == 3:
-                log(f"楽曲情報を取得できません (song_id={song_id})。取得できるまで再試行します")
-            delay = min(INFO_RETRY_BASE * (2 ** (tries - 1)), INFO_RETRY_MAX)
-            with self._info_cond:  # 待っているあいだに別の曲を頼まれたら、すぐそちらを取りにいく
-                end = time.monotonic() + delay
-                while self._info_want == song_id and not stop.is_set():
-                    left = end - time.monotonic()
-                    if left <= 0:
-                        break
-                    self._info_cond.wait(left)
-                if self._info_want != song_id:
-                    tries = 0
-
-    def _info_fields(self, song_id: int, mode: Any, diff: Any, ctx_title: Optional[str],
-                     ctx_floor: Optional[str], info: Dict[str, Any]) -> Dict[str, Any]:
-        """楽曲情報（get_song_info の結果）から決まる項目"""
-        level, floor_name = None, ctx_floor
-        for p in info.get("patterns") or []:
-            if p.get("mode") == mode and p.get("diff") == diff:
-                level = p.get("level")
-                floor_name = floor_name or p.get("floor_name")
-                break
-        dlc = str(info.get("dlc") or "") or None
-        original = ctx_title or info.get("title") or f"Song #{song_id}"
-        title, composer = self.titles.apply(song_id, original, info.get("composer"))
-        return {
-            "title": title,
-            "title_original": original,  # V-Archive の表記（置き換える前）
-            "composer": composer,
-            "dlc": dlc,
-            "dlc_name": (DLC_FULL_NAMES.get(dlc) or self._dlc_names.get(dlc) or dlc) if dlc else None,
-            "level": level,
-            "floor_name": floor_name,
-        }
-
-    def _fill_current_song(self, song_id: int, info: Dict[str, Any]) -> None:
-        """楽曲情報が後から取れたとき、表示中の曲の空いていた項目を埋める"""
-        cur = self.state.current_song()
-        if not cur or cur.get("song_id") != song_id:
-            return
-        placeholder = f"Song #{song_id}"
-        ctx_title = cur.get("title_original")
-        fields = self._info_fields(
-            song_id, cur.get("mode"), cur.get("diff"),
-            ctx_title if ctx_title != placeholder else None, cur.get("floor_name"), info)
-        self.state.update_song(song_id, cur.get("mode"), cur.get("diff"), fields)
-
-    def build_song(self, ctx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        song_id = ctx.get("song_id")
-        if not isinstance(song_id, int):
-            return None
-        mode, diff = ctx.get("mode"), ctx.get("diff")
-        info = self.song_info(song_id) or {}
-        rate = ctx.get("rate")
-        song = {
-            "song_id": song_id,
-            "mode": mode,
-            "diff": diff,
-            # 選曲画面で読み取った自己ベスト（未プレイは 0）
-            "best_rate": round(rate, 2) if isinstance(rate, (int, float)) and rate > 0 else None,
-            "is_max_combo": bool(ctx.get("is_max_combo")),
-        }
-        song.update(self._info_fields(song_id, mode, diff, ctx.get("title"), ctx.get("floor_name"), info))
-        return song
-
     def _keep_previous_best(self, song: Dict[str, Any]) -> None:
         """リザルト画面で読んだ rate は「今回の結果」なので、自己ベスト欄には入れない"""
         cur = self.state.current_song()
@@ -201,6 +69,7 @@ class OvermaxClient:
         song["best_known"] = bool(prev.get("best_known"))
 
     def _record_result(self, ctx: Dict[str, Any], overmax_pb: Optional[bool]) -> None:
+        """今回のプレイの結果として記録する。overmax_pb は Overmax の is_pb（分からなければ None）"""
         rate = ctx.get("rate")
         if not isinstance(rate, (int, float)) or rate <= 0:
             return  # リザルト画面で Rate を読み取れていないフレーム
@@ -215,9 +84,10 @@ class OvermaxClient:
                 f"{' → NEW RECORD' if result['is_pb'] else ''}（{reason}）")
 
     def _apply_context(self, ctx: Dict[str, Any], announce: bool, old: bool = False) -> None:
+        """届いた曲を反映する。announce はコンソールに曲名を出すか、old は前に選んでいた曲かもしれないか"""
         in_result = self.state.in_result()
-        with self._song_lock:
-            song = self.build_song(ctx)
+        with self.songs.lock:
+            song = self.songs.build(ctx)
             if not song:
                 return
             if in_result:
@@ -257,8 +127,8 @@ class OvermaxClient:
             # 選曲画面で記録を読み取ったときにも届くので、リザルト画面のものだけ「結果」として扱う
             if not self.state.in_result():
                 return
-            with self._song_lock:
-                song = self.build_song(payload)
+            with self.songs.lock:
+                song = self.songs.build(payload)
                 if song:
                     self._keep_previous_best(song)
                     self.state.set_song(song)
@@ -266,6 +136,7 @@ class OvermaxClient:
 
     @staticmethod
     def iter_sse(resp) -> Iterator[Dict[str, Any]]:
+        """SSE の応答を読み、イベント（data: の中身の JSON）を 1 件ずつ返す。空行がイベントの区切り"""
         data_lines: list = []
         for raw in resp:
             line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
@@ -285,6 +156,7 @@ class OvermaxClient:
                 data_lines.append(line[5:].lstrip(" "))
 
     def run_forever(self, stop: threading.Event) -> None:
+        """Overmax に接続してイベントを受け取り続けるスレッド。切れたら 2 秒後につなぎ直す"""
         warned = False
         while not stop.is_set():
             host, port, src = resolve_endpoint(self.args)
@@ -296,7 +168,7 @@ class OvermaxClient:
                 # Overmax は 15 秒ごとに ping を送るので、30 秒無音なら切断とみなす
                 with OPENER.open(req, timeout=30.0) as resp:
                     log(f"Overmax に接続しました: {self.base_url} （{src}）")
-                    self._dlc_names = load_dlc_names(self.args) or self._dlc_names
+                    self.songs.reload_dlc_names(self.args)
                     warned = False
                     self.launch_wait_until = 0.0
                     self.state.set_connection(True, self.base_url)

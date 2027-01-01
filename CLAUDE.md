@@ -41,8 +41,19 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## フォルダ構成
 
-- import の向きは `paths`・`util`・`judge`・`djclass` → `config`・`state` → `overmax/`・`varchive/`・`output/`・`ocr/` → `record/` → `cli`・`app`。`state.py` から各サブパッケージを import しない（循環する）
+- import の向きは `paths`・`util`・`judge`・`djclass` → `config`・`state` → `overmax/`・`varchive/`・`output/`・`ocr/` → `record/` → `cli`・`app`。`state/` から各サブパッケージを import しない（循環する）
+- `state/` の中は、`core.py` の `BridgeState` が窓口で、ほかのファイルは役割ごとの部品（一覧は `state/__init__.py` の先頭）。部品はロックを持たず、`BridgeState` のロックの中だけで使う。ほかのパッケージからは `from ..state import …` で使い、部品を直接 import しない
+- 動いているスレッドの一覧は `app.py` の先頭にある
 - パッケージの中は相対 import で書く。起動ファイルの名前（`overmax_obs_bridge.py`）と、ユーザーが編集・配置するファイル（`bridge.ini`・`varchive.json`・`song_titles.json` など）の場所は、ショートカットや手順書が参照しているので変えない
+
+## 関数とファイルの長さ
+
+- 関数とファイルを長くしすぎない。目安は、関数が 50 行、Python と JS のファイルが 300 行まで。コードを足して超えそうなときは、足す作業の中で分ける（あとでまとめて分けようとしない）
+  - 今超えているのは `bridge/state/core.py`（約 430 行。`BridgeState` の窓口のメソッドが並ぶため）と、`web/state.js` の `watchState`（55 行）だけ。`core.py` に判定や計算を足すときは、`state/` の部品の方に書く
+  - HTML と CSS のファイルには行数の目安を設けない。HTML の中の `<script>` は短く保ち、2 つ以上の HTML で使う処理は共通の JS に置く（`.claude/rules/frontend.md`）
+- 分けるときは行数ではなく役割で区切り、何をするものかが名前で分かる関数・ファイルにする。行数を減らすために、コメントを削ったり、複数の文を 1 行に詰めたり、1 か所でしか使わない数行を意味なく切り出したりしない
+- 流れの長い処理は、全体の順番が読める短い関数（`PlayRecorder._record_play` など）と、各段階の関数に分ける。順番に理由があるところと、分けたファイルの役割は、コメントに書く
+- ファイルを分けたり移したりしたら、`docs/development.md` の表と、`CLAUDE.md`・`.claude/rules/` に書いてある名前も直す
 
 ## アーキテクチャ（`bridge/`）
 
@@ -62,24 +73,24 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 ### 画面とリザルト判定（壊しやすいところ）
 
 - `scene` は Overmax の生の値、`display_scene` は最後に認識できた Unknown 以外の画面。リザルト中かどうかは常に `display_scene.startswith("Result")` で判断する（認識が一瞬 Unknown になっても表示を保つため）。Python と HTML の両方で同じ条件を使っている
-- `phase`（`select`/`play`/`result`/`unknown`）は見出し用の大まかな状態（`_compute_phase`）。panel は `select` と `unknown`（起動してからまだ画面を認識していないか、曲が届いていない）のとき見出しを HISTORY にする（曲情報を出しているときも同じ）。`play` にするのは、曲が届いていて `Gameplay`/`Paused` を認識したとき（Overmax がゲームの起動中の画面を `Gameplay` と誤認識することがあり、曲を見ないと選曲画面に入るまで NOW PLAYING になる）で、接続したときに届いた前回の曲しか無いとき（`song_old`。Overmax が先に起動していると、画面が Unknown でも前回の曲が届く）は、選曲画面かリザルト画面を認識するか、プレイ画面が `PLAY_CONFIRM`（5 秒）続くまで `play` にしない。Unknown のあいだは最後に認識できた画面の `phase` を保つ。Overmax はゲームのウィンドウが非アクティブになると Unknown を送ってキャプチャを止める（v0.4.3 のソースと実ログで確認）ので、Unknown が長く続いてもプレイ中とは限らない。以前は選曲画面から Unknown が 60 秒続いたら `play` にしていたが、選曲画面のまま OBS などを操作すると NOW PLAYING になってしまい、実ログ（2026-11-30〜12-23）ではプレイ 65 回すべてで `Gameplay` を認識できていたため、既定で無効にした（`--select-grace 秒` で有効にできる）
+- `phase`（`select`/`play`/`result`/`unknown`）は見出し用の大まかな状態（`state/scene.py` の `compute_phase`）。panel は `select` と `unknown`（起動してからまだ画面を認識していないか、曲が届いていない）のとき見出しを HISTORY にする（曲情報を出しているときも同じ）。`play` にするのは、曲が届いていて `Gameplay`/`Paused` を認識したとき（Overmax がゲームの起動中の画面を `Gameplay` と誤認識することがあり、曲を見ないと選曲画面に入るまで NOW PLAYING になる）で、接続したときに届いた前回の曲しか無いとき（`song_old`。Overmax が先に起動していると、画面が Unknown でも前回の曲が届く）は、選曲画面かリザルト画面を認識するか、プレイ画面が `PLAY_CONFIRM`（5 秒）続くまで `play` にしない。Unknown のあいだは最後に認識できた画面の `phase` を保つ。Overmax はゲームのウィンドウが非アクティブになると Unknown を送ってキャプチャを止める（v0.4.3 のソースと実ログで確認）ので、Unknown が長く続いてもプレイ中とは限らない。以前は選曲画面から Unknown が 60 秒続いたら `play` にしていたが、選曲画面のまま OBS などを操作すると NOW PLAYING になってしまい、実ログ（2026-11-30〜12-23）ではプレイ 65 回すべてで `Gameplay` を認識できていたため、既定で無効にした（`--select-grace 秒` で有効にできる）
 - `phase` が `play` になった時点で前回のリザルトを消し、そのときの自己ベストを `baseline` として保存する。リザルトから選曲画面に戻ったときもリザルトと `baseline` を消す（プレイ画面を認識できなかった同じ譜面の再プレイに、前回の NEW RECORD を持ち越さないため）
 - リザルト画面で届く `rate` は**今回の結果**で、自己ベストではない。`_keep_previous_best` で BEST 欄を前の値のまま保つ。選曲画面で読んだ値には `best_known=True` をつける（0% は未プレイと分かっている）
 - `play_verified` は選曲画面でも届くので、リザルト画面のものだけを結果として扱う。`song_detected`/`context_updated` の rate もリザルト画面では結果として記録する（`play_verified` が来なくても RESULT を出すため）
 - RATE は `_record_result_locked` の最初で小数第 2 位に丸めてから比べる。Overmax の RATE は 32 ビットの小数（99.33 なら 99.33000183…）で届き、丸めないと自己ベストと同じ RATE でも更新したことになる
-- NEW RECORD は次のどれかで成立する（`record_result`）: Overmax の `is_pb`、`baseline` より高い rate、同じリザルト画面で一度成立済み。更新したら `song.best_rate` も書き換える。判定理由はコンソールに出る
-- Overmax は RATE 80% 未満（`MIN_VALID_RATE`）のリザルトを無効として扱い、リザルト画面で曲や rate を送らない（画面の切り替わりだけ届く）。そのため HTML 側は、譜面一致の結果が無くてもリザルト画面にいる間は RESULT を出す（`resultNoData`。panel は RATE 欄を「—」、overlay は「RESULT —」）。NEW RECORD の判定はできない（選曲画面の自己ベストも 0% で届くので、OCR で RATE が分かっても比べられない。CSV の `is_new_record` も、80% 未満では画面の NEW RECORD の帯だけで決め、`prev_best_rate` は画面の差から計算する）
+- NEW RECORD は次のどれかで成立する（`state/new_record.py` の `judge_new_record`）: Overmax の `is_pb`、`baseline` より高い rate、同じリザルト画面で一度成立済み。更新したら `song.best_rate` も書き換える。判定理由はコンソールに出る
+- Overmax は RATE 80% 未満（`MIN_VALID_RATE`）のリザルトを無効として扱い、リザルト画面で曲や rate を送らない（画面の切り替わりだけ届く）。そのため HTML 側は、譜面一致の結果が無くてもリザルト画面にいる間は RESULT を出す（`web/common.js` の `resultView` の `noData`。panel は RATE 欄を「—」、overlay は「RESULT —」）。NEW RECORD の判定はできない（選曲画面の自己ベストも 0% で届くので、OCR で RATE が分かっても比べられない。CSV の `is_new_record` も、80% 未満では画面の NEW RECORD の帯だけで決め、`prev_best_rate` は画面の差から計算する）
 - 80% 以上でも、認識が途切れて結果が届かないことがある（実ログで 42 プレイ中 2 回）。そのときは `PlayRecorder._show_ocr_result` が OCR の値を `record_ocr_result` で `result` に入れる。Overmax の結果が届いていれば何もせず、後から届けばそちらで上書きする。`result` がどちらのものかは `record_snapshot()` の `overmax_result` で分かる
 
 ### プレイ記録と DJ CLASS
 
-- プレイ記録（`bridge/record/` / `bridge/ocr/`）の詳細は `.claude/rules/record.md`、DJ CLASS・譜面ごとの DJ POWER・NEW RECORD のスコアの保留の詳細は `.claude/rules/djclass.md` にある（該当するファイルと `bridge/state.py` を扱うときに読み込まれる。読み込まれていなければ、編集の前に読む）
+- プレイ記録（`bridge/record/` / `bridge/ocr/`）の詳細は `.claude/rules/record.md`、DJ CLASS・譜面ごとの DJ POWER・NEW RECORD のスコアの保留の詳細は `.claude/rules/djclass.md` にある（該当するファイルと `bridge/state/` を扱うときに読み込まれる。読み込まれていなければ、編集の前に読む）
 
 ### ジャケット（`bridge/output/jacket.py` の `JacketStore`）
 
 `jackets/{id}.jpg`（手動で置く差し替え）→ `jacket_cache/` → V-Archive からダウンロード の順に探す。取得に失敗した曲は、タイムアウトなど一時的な失敗なら `JACKET_RETRY_BASE`（3 秒）から倍にして最大 `JACKET_RETRY_MAX`（120 秒）、403/404/410（画像が無い）なら `JACKET_MISSING_RETRY`（600 秒）のあいだ取りにいかない。中身はマジックバイトで画像か確認する。
 
-- HTML の `setJacket` も、読み込みに失敗したら曲が変わるまで 1〜5 秒間隔で読み直す（`loadJacket`。URL に `?retry=n` をつける）。3 つの HTML で同じ処理
+- HTML の `setJacket` も、読み込みに失敗したら曲が変わるまで 1〜5 秒間隔で読み直す（`web/common.js` の `loadJacket`。URL に `?retry=n` をつける）
 
 - localhost 向けの `OPENER`（`bridge/overmax/client.py`）はプロキシを無効にしている（Windows のシステムプロキシ対策）が、ジャケット取得はシステムのプロキシ設定に従う。この 2 つを混ぜない
 - OBS の画像ソースは更新日時（秒単位）の変化で再読み込みするため、`jacket.jpg` の mtime を必ず 1 秒以上進める。画像が無い曲では `jacket.jpg` を削除する
@@ -92,13 +103,13 @@ curl http://127.0.0.1:30250/state.json      # 現在の状態を確認
 
 ## フロントエンド（`web/`）
 
-HTML・CSS の決まり（HTML 間で重複している処理、色分けの仕組み、各パネルの寸法と配置など）は `.claude/rules/frontend.md` にある（`web/` のファイルを扱うときに読み込まれる）。
+HTML・CSS・JS の決まり（共通の JS の分け方、色分けの仕組み、各パネルの寸法と配置など）は `.claude/rules/frontend.md` にある（`web/` のファイルを扱うときに読み込まれる）。
 
 ## 新しい項目を追加するとき
 
-楽曲の項目は `OvermaxClient.build_song` → `/state.json` → 各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `bridge/output/text.py` の `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら `docs/` の表も更新する（下の「説明書」を参照）。配信する HTML・CSS・JS を増やすときは、`web/` に置いて `bridge/output/server.py` の `do_GET` にパスを追加する。
+楽曲の項目は `SongBuilder.build`（`bridge/overmax/song_info.py`）→ `/state.json` → `panel.js` や各 HTML の `render()` の順に流れる。テキストファイルを増やすときは `bridge/output/text.py` の `text_outputs()` の dict に追加するだけでよい。項目・URL パラメータ・コマンドラインオプションを増やしたら `docs/` の表も更新する（下の「説明書」を参照）。配信する HTML・CSS・JS を増やすときは、`web/` に置いて `bridge/output/server.py` の `WEB_FILES` にパスを追加し、`release.yml` の起動確認のパスにも足す。
 
-プレイ記録の列を増やすときは `RECORD_COLUMNS`（`bridge/record/writer.py`）と `PlayRecorder.build_row` に追加し、`docs/records.md` の「記録される列」の表も更新する（列の構成が変わると、ユーザーの既存の CSV は別名に移される）。
+プレイ記録の列を増やすときは `RECORD_COLUMNS`（`bridge/record/writer.py`）と `build_row`（`bridge/record/row.py`）に追加し、`docs/records.md` の「記録される列」の表も更新する（列の構成が変わると、ユーザーの既存の CSV は別名に移される）。
 
 ## 説明書（`README.md` と `docs/`）
 

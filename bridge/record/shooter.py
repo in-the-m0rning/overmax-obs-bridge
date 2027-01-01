@@ -2,13 +2,38 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
-from typing import Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
 
-from ..ocr.capture import game_is_foreground, grab_game
+from ..ocr.capture import encode_png, game_is_foreground, grab_game
 from ..ocr.layout import band_is_new_record_bgra, judge_panel_level_bgra
 from ..state import BridgeState
+from ..util import atomic_write_bytes, log
+from .row import local_time
+
+Shot = Tuple[int, int, bytes]  # grab_game の画像（幅, 高さ, BGRA の画素）
+
+
+def filename_part(text: str, limit: int = 80) -> str:
+    """ファイル名に使えない文字（\\ / : * ? " < > | と制御文字）を _ にして、長すぎる分を切る"""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", text).strip()[:limit].strip()
+
+
+def save_shot(folder: Path, shot: Optional[Shot], why: str, row: Dict[str, Any], entered_ms: int) -> None:
+    """撮った画面を「日時_曲名_ボタン数_難易度_RATE.png」で保存する。shot が None なら、why（撮れなかった理由）をログに出す"""
+    if shot is None:
+        log(f"NEW RECORD のリザルト画面は保存できませんでした（{why}）")
+        return
+    stamp = time.strftime("%Y%m%d_%H%M%S", local_time(entered_ms))
+    parts = (stamp, filename_part(row["title"] or ""), row["mode"], row["diff"], row["rate"])
+    path = folder / ("_".join(str(v) for v in parts if v) + ".png")
+    if atomic_write_bytes(path, encode_png(*shot)):
+        log(f"NEW RECORD のリザルト画面を保存しました: {path}")
+    else:
+        log(f"NEW RECORD のリザルト画面を保存できませんでした: {path}")
 
 
 class ResultShooter:
@@ -30,7 +55,7 @@ class ResultShooter:
         self._done = threading.Event()
         self._settled = threading.Event()  # FULL_SCORE の画面が FULL_SHOTS 枚撮れたか、撮るのをやめた
         self._thread = threading.Thread(target=self._run, daemon=True)
-        self._shot: Optional[Tuple[int, int, bytes]] = None
+        self._shot: Optional[Shot] = None
         self._score = 0.0  # _shot の点数
         self._error = ""
 
@@ -39,7 +64,7 @@ class ResultShooter:
         return self
 
     @staticmethod
-    def _score_shot(img: Tuple[int, int, bytes]) -> float:
+    def _score_shot(img: Shot) -> float:
         """判定欄が出そろっていれば 1 + 画面の明るさ（暗転していなければ FULL_SCORE）、NEW RECORD の帯だけなら 1、
         どちらも写っていなければ 0"""
         level = judge_panel_level_bgra(*img)
@@ -82,7 +107,7 @@ class ResultShooter:
         """撮るのをやめる"""
         self._done.set()
 
-    def finish(self) -> Tuple[Optional[Tuple[int, int, bytes]], str]:
+    def finish(self) -> Tuple[Optional[Shot], str]:
         """保存に使う画面を返し、撮るのをやめる。戻り値は (grab_game の画像, 撮れなかった理由)。
         判定欄まで出そろった画面がまだ撮れていなければ（報酬の画面が重なっているなど）、撮れるか、リザルト画面を抜けるか、
         MAX_WAIT を過ぎるまで待つ"""

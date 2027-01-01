@@ -66,7 +66,7 @@ jobs:
           dist/overmax_obs_bridge.exe --no-overmax-launch --no-jacket-download --no-djclass \
             < /dev/null > build/bridge.log 2>&1 &
           ok=1
-          for path in state.json overlay panel panel-vertical djclass djclass-vertical session colors.css themes.css state.js; do
+          for path in state.json overlay panel panel-vertical djclass djclass-vertical session colors.css themes.css history.css state.js common.js history.js panel.js djclass.js; do
             curl -fsS --noproxy '*' --retry 30 --retry-delay 1 --retry-all-errors --max-time 10 \
               -o /dev/null "http://127.0.0.1:30250/$path" || { echo "::error::/$path を取得できません"; ok=0; break; }
           done

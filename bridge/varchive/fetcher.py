@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..config import VARCHIVE_CONFIG_NAME
 from ..djclass import DJCLASS_MODES
@@ -79,9 +79,21 @@ class DjClassFetcher:
         if status != 200 or not isinstance(records, list):
             return self._failed("power", what, status, body.get("errorCode") if body else None)[1]
         self._succeeded("power", what)
+        powers, limits, latest = self._parse_records(mode, records)
+        latest = max(since or "", latest)
+        if latest:
+            self._since[mode] = latest
+        self.state.merge_dj_powers(mode, powers, limits)
+        if powers:
+            log(f"{what}: V-Archive から {len(powers)} 譜面の記録を{'更新' if since else '取得'}しました")
+        return self.interval
+
+    def _parse_records(self, mode: str, records: List[Dict[str, Any]]
+                       ) -> Tuple[Dict[Tuple[Any, Any], DjPower], Dict[Tuple[bool, Any], float], str]:
+        """記録の一覧を (変わった譜面の DJ POWER, SC かどうかとレベルごとの最大値, 一番新しい更新日時) にする"""
         powers: Dict[Tuple[Any, Any], DjPower] = {}
         limits: Dict[Tuple[bool, Any], float] = {}
-        latest = since or ""
+        latest = ""
         for r in records:
             song_id, diff, power = r.get("title"), r.get("pattern"), r.get("djpower")  # title は曲名ではなく song_id
             if not isinstance(song_id, int) or not isinstance(diff, str) or not isinstance(power, (int, float)):
@@ -97,12 +109,7 @@ class DjClassFetcher:
             if self._seen.get((mode, song_id, diff)) != value:
                 self._seen[(mode, song_id, diff)] = value
                 powers[(song_id, diff)] = (power, power_max if isinstance(power_max, (int, float)) else None)
-        if latest:
-            self._since[mode] = latest
-        self.state.merge_dj_powers(mode, powers, limits)
-        if powers:
-            log(f"{what}: V-Archive から {len(powers)} 譜面の記録を{'更新' if since else '取得'}しました")
-        return self.interval
+        return powers, limits, latest
 
     def fetch_mode(self, mode: str) -> float:
         """1 ボタン分の DJ CLASS を取る。戻り値は次に取るまでの秒数"""
@@ -116,14 +123,8 @@ class DjClassFetcher:
                     "no_data": False}
             prev = self.state.set_dj_class(mode, info)
             self._succeeded("class", f"DJ CLASS {mode}")
-            if prev is not None:
-                if prev.get("dj_class"):
-                    cls = (info["dj_class"] if prev.get("dj_class") == info["dj_class"]
-                           else f"{prev.get('dj_class')} → {info['dj_class']}")
-                    log(f"DJ CLASS {mode}: {cls}"
-                        f"（DJ POWER {fmt_power(prev.get('power_conversion'))} → {fmt_power(info['power_conversion'])}）")
-                else:
-                    log(f"DJ CLASS {mode}: {info['dj_class']}（DJ POWER {fmt_power(info['power_conversion'])}）")
+            if prev is not None:  # 初めて取れたか、値が変わった
+                self._log_class(mode, prev, info)
             return self.interval
         if code == 111:  # そのボタンの DJ CLASS 情報が無い（記録が足りない）
             if self.state.set_dj_class(mode, {"no_data": True}) is not None:
@@ -132,6 +133,15 @@ class DjClassFetcher:
         error, wait = self._failed("class", f"DJ CLASS {mode}", status, code)
         self.state.set_dj_class_error(mode, error)
         return wait
+
+    @staticmethod
+    def _log_class(mode: str, prev: Dict[str, Any], info: Dict[str, Any]) -> None:
+        cls, power = str(info["dj_class"]), fmt_power(info["power_conversion"])
+        if prev.get("dj_class"):
+            power = f"{fmt_power(prev.get('power_conversion'))} → {power}"
+            if prev["dj_class"] != info["dj_class"]:
+                cls = f"{prev['dj_class']} → {cls}"
+        log(f"DJ CLASS {mode}: {cls}（DJ POWER {power}）")
 
     def run(self, stop: threading.Event) -> None:
         jobs = [(fetch, m) for fetch in (self.fetch_mode, self.fetch_powers) for m in DJCLASS_MODES]

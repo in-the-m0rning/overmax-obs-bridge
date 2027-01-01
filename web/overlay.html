@@ -165,66 +165,39 @@
   </div>
   <div id="status"></div>
 
+<script src="/common.js"></script>
 <script src="/state.js"></script>
 <script>
-(() => {
-  const q = new URLSearchParams(location.search);
+  // 共通の処理（URL パラメータ・色分け・ジャケット・リザルト画面の判定など）は common.js
   const opt = {
-    jacketOnly: q.get("view") === "jacket",
-    jacket: q.get("jacket") !== "0",
-    compact: q.get("compact") === "1",
-    best: q.get("best") !== "0",
-    power: q.get("power") !== "0",
-    floor: q.get("floor") !== "0",
-    dlc: q.get("dlc") !== "0",
-    colors: q.get("colors") !== "0",
-    result: q.get("result") !== "0",
-    right: q.get("align") === "right",
-    debug: q.get("debug") === "1",
-    scenes: (q.get("scenes") || "").split(",").map(s => s.trim()).filter(Boolean),
-    poll: Math.max(150, Number(q.get("poll")) || 400),
+    jacketOnly: query.get("view") === "jacket",
+    jacket: isOn("jacket"),
+    compact: isSet("compact"),
+    best: isOn("best"),
+    power: isOn("power"),
+    floor: isOn("floor"),
+    dlc: isOn("dlc"),
+    result: isOn("result"),
+    right: query.get("align") === "right",
+    scenes: (query.get("scenes") || "").split(",").map(s => s.trim()).filter(Boolean),
   };
   if (opt.jacketOnly) { opt.jacket = true; opt.compact = false; document.body.classList.add("jacket-only"); }
   if (!opt.jacket) document.body.classList.add("no-jacket");
   if (opt.compact) document.body.classList.add("compact");
   if (opt.right) document.body.classList.add("right");
 
-  const $ = id => document.getElementById(id);
-  const card = $("card"), statusEl = $("status"), jacketImg = $("jacket");
-  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const pct = v => (typeof v === "number" ? v.toFixed(2) + "%" : "");
+  const card = $("card");
+  let lastKey = "";          // 表示中の譜面。変わったときだけ、切り替えの演出を出す
+  let baseTitleSize = null;  // CSS で決めた曲名の大きさ
 
-  let lastKey = "", baseTitleSize = null, jacketId = null, jacketTimer = null;
+  // ── 文字の大きさの調整 ──
 
-  // ジャケット: 読み込み完了まで前の画像を残し、届いたら差し替える。無い曲は空枠にする
-  function setJacket(songId) {
-    if (!opt.jacket || songId === jacketId) return;
-    jacketId = songId;
-    clearTimeout(jacketTimer);
-    loadJacket(songId, 0);
-  }
-
-  // ブリッジがまだ画像を取れていない（ダウンロード中・失敗して再試行待ち）ときは、曲が変わるまで間隔を広げて読み直す。
-  // 読み直すたびに URL を変えて、失敗した応答を使い回さないようにする
-  function loadJacket(songId, tries) {
-    const src = "/jacket/" + songId + ".jpg" + (tries ? "?retry=" + tries : "");
-    const pre = new Image();
-    pre.onload = () => { if (jacketId === songId) { jacketImg.src = src; jacketImg.classList.add("ok"); } };
-    pre.onerror = () => {
-      if (jacketId !== songId) return;
-      jacketImg.classList.remove("ok"); jacketImg.removeAttribute("src");
-      jacketTimer = setTimeout(() => { if (jacketId === songId) loadJacket(songId, tries + 1); },
-                               Math.min(1000 * (tries + 1), 5000));
-    };
-    pre.src = src;
-  }
-
+  // 長いタイトルは 60% まで縮小してから省略記号
   function fitTitle() {
     const el = $("title");
     if (baseTitleSize === null) baseTitleSize = parseFloat(getComputedStyle(el).fontSize);
     let size = baseTitleSize;
     el.style.fontSize = size + "px";
-    // 長いタイトルは 60% まで縮小してから省略記号
     while (el.scrollWidth > el.clientWidth + 1 && size > baseTitleSize * 0.6) {
       size -= 1;
       el.style.fontSize = size + "px";
@@ -238,41 +211,10 @@
     if (el.scrollWidth > el.clientWidth + 1 || (first && first.offsetLeft < el.offsetLeft)) el.classList.add("tight");
   }
 
-  // 地の色の明るさから、黒と白のうちコントラストが高い方を文字色にする（panel.html と同じ処理）
-  function ink(el) {
-    const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
-    if (!m || m.length < 3) return;
-    const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-    const l = 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
-    el.style.color = (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111" : "#fff";
-  }
+  // ── 中身 ──
 
-  // data-mode などに値をつけ、colors.css の色で塗る。on が false なら色分けしない（灰色のバッジ）。
-  // 収録DLC は文字色も colors.css が決めるので、ink は通さない
-  function paint(el, key, value, on = opt.colors) {
-    if (on && value) { el.dataset[key] = value; if (key !== "dlc") ink(el); }
-    else { delete el.dataset[key]; el.style.color = ""; }
-  }
-
-  function setStatus(msg) {
-    statusEl.textContent = msg;
-    statusEl.style.display = opt.debug && msg ? "block" : "none";
-  }
-
-  function render(st) {
-    const s = st.song;
-    // 画面認識が一瞬 Unknown になっても消えないよう、最後に認識した画面（display_scene）でも判断する
-    const sceneOk = !opt.scenes.length || opt.scenes.includes(st.scene) || opt.scenes.includes(st.display_scene);
-    if (!st.connected) setStatus("Overmax 未接続（IPC がオフ、または Overmax が起動していません）");
-    else if (!s) setStatus("楽曲を検出待ち…（選曲画面で曲を選んでください）");
-    else setStatus("");
-
-    if (!s || !sceneOk) {
-      card.classList.remove("show");
-      return;
-    }
-
-    setJacket(s.song_id);
+  // 上の段（譜面・収録DLC）と曲名
+  function renderSong(s) {
     $("mode").textContent = s.mode || "";
     $("diff").textContent = s.diff || "";
     $("dlc").textContent = opt.dlc ? s.dlc_name || s.dlc || "" : "";
@@ -283,9 +225,8 @@
     // カード左の帯は難易度の色
     card.style.setProperty("--accent", getComputedStyle($("diff")).getPropertyValue("--c").trim() || "#888");
     $("level").textContent = s.level != null ? "Lv." + s.level : "";
-    const floorEl = $("floor");
-    floorEl.textContent = opt.floor && s.floor_name ? "V-Archive " + s.floor_name : "";
-    floorEl.style.display = floorEl.textContent ? "" : "none";
+    $("floor").textContent = opt.floor && s.floor_name ? "V-Archive " + s.floor_name : "";
+    $("floor").style.display = $("floor").textContent ? "" : "none";
 
     if (opt.compact) {
       $("title").textContent = s.title + (s.composer ? " / " + s.composer : "");
@@ -293,48 +234,70 @@
       $("title").textContent = s.title || "";
       $("composer").textContent = s.composer || "";
     }
+  }
 
-    // 下段: リザルト画面なら今回の結果、それ以外は自己ベスト
-    const r = st.result;
-    // 画面認識が一瞬 Unknown になっても、最後に認識した画面（display_scene）で判断する
-    const inResult = String(st.display_scene || st.scene || "").startsWith("Result");
-    let html = "";
-    const showResult = opt.result && r && inResult && r.song_id === s.song_id && r.mode === s.mode && r.diff === s.diff;
-    // RATE が 80% 未満のプレイは Overmax が結果を送らないので、リザルト画面にいるだけで RESULT にする（panel.html と同じ）
-    const resultNoData = opt.result && inResult && !showResult;
-    if (showResult) {
-      html = `<span class="best-label">RESULT</span><span class="best">${esc(pct(r.rate))}</span>`
-           + (r.is_max_combo ? `<span class="mc">MAX COMBO</span>` : "")
-           + (r.is_pb ? `<span class="pb">NEW RECORD</span>` : "");
-    } else if (resultNoData) {
-      html = `<span class="best-label">RESULT</span><span class="best-label">—</span>`;
+  // 下の段: リザルト画面なら今回の結果、それ以外は自己ベスト。その右に譜面ごとの DJ POWER
+  function renderBottom(st) {
+    const s = st.song, view = resultView(st, opt.result), parts = [];
+    const add = (cls, text) => parts.push([cls, text]);
+    if (view.result) {
+      add("best-label", "RESULT");
+      add("best", fmtRate(view.result.rate, ""));
+      if (view.result.is_max_combo) add("mc", "MAX COMBO");
+      if (view.result.is_pb) add("pb", "NEW RECORD");
+    } else if (view.noData) {
+      add("best-label", "RESULT");
+      add("best-label", "—");
     } else if (opt.best) {
-      html = s.best_rate != null
-        ? `<span class="best-label">BEST</span><span class="best">${esc(pct(s.best_rate))}</span>`
-          + (s.is_max_combo ? `<span class="mc">MAX COMBO</span>` : "")
-        : `<span class="best-label">BEST</span><span class="best-label">—</span>`;
+      add("best-label", "BEST");
+      if (s.best_rate != null) add("best", fmtRate(s.best_rate, ""));
+      else add("best-label", "—");
+      if (s.best_rate != null && s.is_max_combo) add("mc", "MAX COMBO");
     }
     // この譜面の DJ POWER（V-Archive の記録。リザルト画面でも自己ベストの値）。V-Archive の設定が無ければ出さない
     if (opt.power && st.dj_class && st.dj_class.enabled) {
-      html += `<span class="best-label power">DJ POWER</span>`
-            + (typeof s.dj_power === "number" ? `<span class="best">${s.dj_power.toFixed(4)}</span>` : `<span class="best-label">—</span>`);
+      add("best-label power", "DJ POWER");
+      if (typeof s.dj_power === "number") add("best", s.dj_power.toFixed(4));
+      else add("best-label", "—");
     }
-    $("bottom").innerHTML = html;
-    $("bottom").style.display = html && !opt.compact ? "" : "none";
+    $("bottom").replaceChildren(...parts.map(([cls, text]) => {
+      const el = document.createElement("span");
+      el.className = cls;
+      el.textContent = text;
+      return el;
+    }));
+    $("bottom").style.display = parts.length && !opt.compact ? "" : "none";
     fitBottom();
+  }
+
+  // ── 全体 ──
+
+  function render(st) {
+    const s = st.song;
+    if (!st.connected) setStatus("Overmax 未接続（IPC がオフ、または Overmax が起動していません）");
+    else if (!s) setStatus("楽曲を検出待ち…（選曲画面で曲を選んでください）");
+    else setStatus("");
+
+    // 画面認識が一瞬 Unknown になっても消えないよう、最後に認識した画面（display_scene）でも判断する
+    const sceneOk = !opt.scenes.length || opt.scenes.includes(st.scene) || opt.scenes.includes(st.display_scene);
+    if (!s || !sceneOk) {
+      card.classList.remove("show");
+      return;
+    }
+    // ジャケットの画像が無い曲では、前の曲の画像をすぐ消して空枠にする
+    setJacket(opt.jacket ? s.song_id : null, () => $("jacket").removeAttribute("src"));
+    renderSong(s);
+    renderBottom(st);
 
     // ジャケットのみ表示では、曲が変わったときだけ切り替えアニメーションを出す
     const key = opt.jacketOnly ? String(s.song_id) : [s.song_id, s.mode, s.diff].join("|");
-    if (key !== lastKey && card.classList.contains("show")) {
-      card.classList.remove("swap"); void card.offsetWidth; card.classList.add("swap");
-    }
+    if (key !== lastKey && card.classList.contains("show")) restart(card);
     lastKey = key;
     card.classList.add("show");
     if (!opt.jacketOnly) fitTitle();
   }
 
-  watchState({ poll: opt.poll, render, lost: () => setStatus("ブリッジ（overmax_obs_bridge.py）に接続できません") });
-})();
+  startPage(render, "ブリッジ（overmax_obs_bridge.py）に接続できません");
 </script>
 </body>
 </html>

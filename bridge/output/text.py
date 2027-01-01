@@ -20,45 +20,56 @@ def session_judge_text(ses: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def chart_text(song: Dict[str, Any]) -> str:
+    """譜面（8B SC Lv.15）"""
+    text = " ".join(x for x in (song.get("mode"), song.get("diff")) if x)
+    return text if song.get("level") is None else f"{text} Lv.{song['level']}"
+
+
+def now_playing_text(song: Dict[str, Any]) -> str:
+    """曲名 / 作曲者  [譜面]"""
+    text = song.get("title") or ""
+    if song.get("composer"):
+        text += f" / {song['composer']}"
+    chart = chart_text(song)
+    return f"{text}  [{chart}]" if chart else text
+
+
+def best_text(song: Dict[str, Any]) -> str:
+    """自己ベストの RATE。MAX COMBO ならそれも"""
+    best = fmt_rate(song.get("best_rate"))
+    return f"{best} MAX COMBO" if best and song.get("is_max_combo") else best
+
+
+def result_text(result: Dict[str, Any]) -> str:
+    """今回の結果（リザルト画面だけ。空なら空文字）"""
+    return (fmt_rate(result.get("rate")) + (" MAX COMBO" if result.get("is_max_combo") else "")
+            + (" NEW RECORD" if result.get("is_pb") else ""))
+
+
+def dj_class_text(dj_class: Dict[str, Any]) -> str:
+    """今のボタン数の DJ CLASS"""
+    mode = (dj_class.get("modes") or {}).get(dj_class.get("mode")) or {}
+    return mode.get("dj_class") or ""
+
+
 def text_outputs(snap: Dict[str, Any]) -> Dict[str, str]:
+    """ファイル名 → 中身。snap は /state.json と同じ内容（BridgeState.snapshot）"""
     s = snap.get("song") or {}
-    r = snap.get("result") or {}
-    chart = " ".join(x for x in (s.get("mode"), s.get("diff")) if x)
-    if s.get("level") is not None:
-        chart += f" Lv.{s['level']}"
-    best = fmt_rate(s.get("best_rate"))
-    if best and s.get("is_max_combo"):
-        best += " MAX COMBO"
-    now = ""
-    if s:
-        now = s.get("title") or ""
-        if s.get("composer"):
-            now += f" / {s['composer']}"
-        if chart:
-            now += f"  [{chart}]"
-    result = ""
-    if r:
-        result = fmt_rate(r.get("rate"))
-        if r.get("is_max_combo"):
-            result += " MAX COMBO"
-        if r.get("is_pb"):
-            result += " NEW RECORD"
-    dc = snap.get("dj_class") or {}
-    dj_class = ((dc.get("modes") or {}).get(dc.get("mode")) or {}).get("dj_class") or ""
     ses = snap["session"]
     return {
-        "now_playing.txt": now,
+        "now_playing.txt": now_playing_text(s),
         "title.txt": s.get("title") or "",
         "composer.txt": s.get("composer") or "",
-        "chart.txt": chart,
+        "chart.txt": chart_text(s),
         "level.txt": "" if s.get("level") is None else str(s["level"]),
         "floor.txt": s.get("floor_name") or "",
-        "best_rate.txt": best,
+        "best_rate.txt": best_text(s),
         "dj_power.txt": fmt_power(s.get("dj_power"), ""),  # 今の譜面の DJ POWER（varchive.json を設定したときだけ）
         "dlc.txt": s.get("dlc_name") or s.get("dlc") or "",
-        "result.txt": result,
+        "result.txt": result_text(snap.get("result") or {}),
         "scene.txt": snap.get("scene") or "",
-        "dj_class.txt": dj_class,  # 今のボタン数の DJ CLASS（varchive.json を設定したときだけ）
+        "dj_class.txt": dj_class_text(snap.get("dj_class") or {}),  # varchive.json を設定したときだけ
         # セッションの累計（OCR が使えるときだけ。RATE と判定は 1 プレイ終わるまで空）
         "session_plays.txt": f"{ses['plays']:,}" if ses["enabled"] else "",
         "session_notes.txt": f"{ses['hit_notes']:,}" if ses["enabled"] else "",
@@ -68,8 +79,9 @@ def text_outputs(snap: Dict[str, Any]) -> Dict[str, str]:
 
 
 def text_writer_loop(state: BridgeState, out_dir: Path, stop: threading.Event) -> None:
+    """状態が変わるたびに、中身の変わったファイルだけを書き直すスレッド"""
     out_dir.mkdir(parents=True, exist_ok=True)
-    written: Dict[str, str] = {}
+    written: Dict[str, str] = {}  # 書き出した中身
     last_version = -1
     while not stop.is_set():
         snap = state.snapshot()

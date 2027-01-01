@@ -10,15 +10,16 @@ import re
 from collections import Counter
 from typing import List, Tuple, cast
 
-REF_W, REF_H = 1920, 1080  # 読み取り位置の基準になる画面サイズ（他の解像度は拡大縮小して合わせる）
+from ..judge import JUDGE_COLUMNS
 
-# 判定欄の 12 行（上から MAX 100%, 90%, … 10%, 1%, BREAK）
-JUDGE_LABELS = ["max_100", "max_90", "max_80", "max_70", "max_60", "max_50",
-                "max_40", "max_30", "max_20", "max_10", "max_1", "break"]
+Box = Tuple[int, int, int, int]  # 画面の範囲（left, top, right, bottom）
+
+REF_W, REF_H = 1920, 1080  # 読み取り位置の基準になる画面サイズ（他の解像度は拡大縮小して合わせる）
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 読み取り位置（1920x1080 基準の left, top, right, bottom）。数字の桁数が増えても収まる余裕を持たせてある
 # ─────────────────────────────────────────────────────────────────────────────
+# 判定欄の 12 行（上から MAX 100%, 90%, … 10%, 1%, BREAK。JUDGE_COLUMNS と同じ順）
 JUDGE_ROW_X = (340, 428)
 JUDGE_ROW_Y0, JUDGE_ROW_STEP, JUDGE_ROW_HALF = 296, 30, 16  # 1 行目の中心 Y、行間、行の高さの半分
 ROI = {
@@ -39,7 +40,7 @@ GAIN_ARROW_TOL = 3  # ▲ の幅の誤差（実測: 91 枚で 12〜14 と 22）
 NEW_RECORD_BAND = (760, 852, 1160, 892)
 NEW_RECORD_RATIO = 0.78  # 帯の中のオレンジ画素の割合（リザルト画面では約 0.86、それ以外はほぼ 0）
 
-# 判定欄（JUDGEMENT DETAILS）の数字の色（RGB。JUDGE_LABELS と同じ順）。数字は不透明なので、背景や値によらずこの色になる。
+# 判定欄（JUDGEMENT DETAILS）の数字の色（RGB。JUDGE_COLUMNS と同じ順）。数字は不透明なので、背景や値によらずこの色になる。
 # 判定欄は NEW RECORD の帯より遅れて表示されるので、出そろったかをこの色で見分ける（judge_panel_level_bgra）
 JUDGE_COLORS = [(255, 195, 0), (255, 190, 6), (253, 177, 21), (251, 160, 40), (250, 141, 61), (248, 121, 85),
                 (246, 101, 108), (244, 82, 129), (242, 67, 146), (241, 56, 159), (241, 56, 159), (187, 0, 0)]
@@ -74,19 +75,20 @@ RING_BREAK_PAD = 18
 PIXEL_TOL = 24
 
 
-def judge_box(i: int) -> Tuple[int, int, int, int]:
+def judge_box(i: int) -> Box:
+    """判定欄の i 行目の数字の範囲"""
     cy = JUDGE_ROW_Y0 + JUDGE_ROW_STEP * i
     return JUDGE_ROW_X[0], cy - JUDGE_ROW_HALF, JUDGE_ROW_X[1], cy + JUDGE_ROW_HALF
 
 
 # カウントアップ演出で変わる、位置の決まった読み取り範囲（判定欄の 12 行と RATE・SCORE など）。
 # ここの画素が止まるまでは OCR しない（演出の途中の値を読んでも捨てるだけなので）
-STILL_BOXES = [judge_box(i) for i in range(len(JUDGE_LABELS))] + [
+STILL_BOXES = [judge_box(i) for i in range(len(JUDGE_COLUMNS))] + [
     ROI[k] for k in ("rate", "score", "dj_power", "dj_class_point", "speed")] + [area for area, _ in GAIN.values()]
 
 
 def band_is_new_record_bgra(width: int, height: int, bgra: bytes, step: int = 2) -> bool:
-    """grab_game の画素に NEW RECORD の帯が写っているか（ResultReader._band_is_new_record と同じ判定を標準ライブラリだけで）。
+    """grab_game の画素に NEW RECORD の帯が写っているか（locate.py の band_is_new_record と同じ判定を標準ライブラリだけで）。
     暗転や切り替わりの途中の画面では帯の色が変わるので、リザルト画面がきちんと写っているかの目安にも使える。
     速さのため step 画素おきに見る"""
     sx, sy = width / REF_W, height / REF_H
@@ -137,7 +139,7 @@ def judge_panel_visible(im) -> bool:
     return judge_panel_level_bgra(im.width, im.height, im.tobytes("raw", "BGRX")) > 0
 
 
-def regions_unchanged(a, b, boxes: List[Tuple[int, int, int, int]], tol: int = PIXEL_TOL) -> bool:
+def regions_unchanged(a, b, boxes: List[Box], tol: int = PIXEL_TOL) -> bool:
     """capture_game で撮った 2 枚の画面で、boxes（1920x1080 基準。画面の大きさに合わせて拡大縮小する）の範囲の画素が
     変わっていないか。変わっていなければ、その範囲の数字は止まっている（読み直しても同じ値になる）"""
     from PIL import ImageChops

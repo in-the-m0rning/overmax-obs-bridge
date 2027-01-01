@@ -13,15 +13,35 @@ Overmax (127.0.0.1:30110) --SSE/RPC--> overmax_obs_bridge.py (127.0.0.1:30250) -
 | ファイル・フォルダ | 内容 |
 | --- | --- |
 | `start_bridge.bat` / `overmax_obs_bridge.py` | ブリッジの起動 |
-| `web/` | 配信する HTML・CSS・JS（`overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html` / `colors.css` / `themes.css` / `state.js`） |
+| `web/` | 配信する HTML・CSS・JS（→ [下の表](#web-と-bridge-の中身)） |
 | `song_titles.json` | [曲名の表記](customize.md#曲名の表記song_titlesjson)の対応表 |
 | `varchive.example.json` | [DJ CLASS](djclass.md#dj-classdjclasshtml) の設定ファイルの見本 |
 | `docs/` | 詳しい説明 |
-| `bridge/` | ブリッジ本体のプログラム |
+| `bridge/` | ブリッジ本体のプログラム（→ [下の表](#web-と-bridge-の中身)） |
 | `build_exe.bat` / `requirements-ocr.txt` | [exe のビルド](#exe-のビルドとリリース) / [OCR](records.md#ocr-の準備) の追加パッケージ |
 | `constraints-build.txt` / `tools/collect_licenses.py` | exe に入れるパッケージの版 / `LICENSES.txt` を作るスクリプト |
 | `.github/workflows/release.yml` | [exe の自動ビルドとリリース](#exe-のビルドとリリース)（GitHub Actions） |
 | `LICENSE` | [ライセンス](../README.md#ライセンス)（MIT） |
+
+### `web/` と `bridge/` の中身
+
+| ファイル（`web/`） | 内容 |
+| --- | --- |
+| `overlay.html` / `session.html` | 楽曲カード / セッションの累計 |
+| `panel.html`・`panel_vertical.html` | 楽曲情報パネルの横・縦。処理は `panel.js`（履歴は `history.js`・`history.css`）にまとめてあり、HTML には並びと大きさだけを書く |
+| `djclass.html`・`djclass_vertical.html` | DJ CLASS パネルの横・縦。処理は `djclass.js` |
+| `common.js` / `state.js` | すべての HTML で使う処理 / 状態の受信 |
+| `colors.css` / `themes.css` | 色分け / Windows 風の見た目 |
+
+| ファイル（`bridge/`） | 内容 |
+| --- | --- |
+| `app.py` / `cli.py` / `config.py` | 起動（動いているスレッドの一覧は `app.py` の先頭） / コマンドラインオプション / 設定ファイル |
+| `state/` | 全体で共有する状態。各スレッドが書き込み、表示側が変化を待って読む |
+| `overmax/` | Overmax のイベントの受信（`client.py`）、曲名・レベルなどの取得（`song_info.py`）、Overmax の起動 |
+| `ocr/` | 画面の撮影（`capture.py`）、読み取り位置（`layout.py`・`locate.py`）、読み取り（`reader.py`）、読んだ値の検証（`reconcile.py`） |
+| `record/` | 1 プレイ分の記録（`recorder.py`）、確定するまでの読み直し（`scan.py`）、CSV の行（`row.py`）と書き込み（`writer.py`）、履歴、スクリーンショット |
+| `varchive/` | V-Archive からの DJ CLASS・DJ POWER の取得 |
+| `output/` | HTTP サーバー・WebSocket・テキスト・ジャケット |
 
 ## exe のビルドとリリース
 

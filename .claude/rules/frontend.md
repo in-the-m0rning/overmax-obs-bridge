@@ -5,16 +5,22 @@ paths:
 
 # フロントエンド（`web/` の `overlay.html` / `panel.html` / `panel_vertical.html` / `djclass.html` / `djclass_vertical.html` / `session.html`）
 
-- フレームワーク・ビルドは無く、JS は、状態の受信（`state.js`）以外はそれぞれのファイルで完結している。共有しているのは `colors.css`（`<link href="/colors.css">`）と、パネル 5 つの Windows 風の見た目 `themes.css`、`state.js` だけ。`state.js` の `watchState({ poll, render, lost })` は、WebSocket（`/ws`）で届いた状態を `render` に渡し、つながらないあいだは `/state.json` をポーリングする。`web_version` が変わったら（ブリッジを新しくしたとき）ページを読み直す。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと `docs/` の `panels.md`・`djclass.md`・`records.md`）
-- `djclass.html` は配信レイアウトの右下の DJ CLASS パネル（440×216・X1456/Y840）を置き換える固定サイズのパネルで、`state.dj_class.modes[state.dj_class.mode]` を出す（`mode=6B` で固定）。作りは `panel.html` と同じ（内側を不透明に塗り、外枠と影は背景画像側。`palette`/`accent` も同じ。pop ではこのパネルはライム）。値が無いときも隠さず「—」を出す（背景の仮テキストを覆うため）。左上のタグは見出しレイヤーと同じ位置で、CLASS UP! のときだけ `--hot` で揺れるので、OBS では見出しレイヤーより上に置く。`ink`/`paint` は他の HTML と同じものを持っている
-- 3 つのファイルには同じ処理が重複している（`setJacket` の先読み、リザルトを出す条件 `opt.result && r && inResult && 譜面一致`、色分けの `paint`/`ink`）。1 つを変えたら残りも合わせる。`panel_vertical.html` の JS は `panel.html` と同じもの（違うのは曲名の大きさの一覧 `TITLE_SIZES` だけ）で、CSS の大きさと、パネルの中の並び（`#upper` / `#lower`。BEST 欄は下の段の右端）だけが違う
+- フレームワーク・ビルドは無く、普通の `<script src>` で読み込む（モジュールではないので、関数と定数はそのままほかのファイルから使える）。読み込む順は `common.js` → `state.js` → `history.js` → `panel.js`（または `djclass.js`）→ HTML の中の短い `<script>`。
+  - `common.js`: すべての HTML で使う処理（URL パラメータ、`setupTheme`、`setDots`・`setLabel`、`ink`・`paint`、`setJacket`、リザルトを出す条件 `resultView`、受信の開始 `startPage`）
+  - `panel.js`・`history.js`（と `history.css`）: `panel.html` と `panel_vertical.html` の処理。HTML に書くのは CSS の大きさと並び、`startPanel` に渡す曲名の大きさの一覧だけ
+  - `djclass.js`: `djclass.html` と `djclass_vertical.html` の処理。HTML から `startDjClass` に渡すのは、DJ CLASS を折り返せる行数と大きさの一覧だけ
+  - CSS で共有しているのは、`colors.css`（すべて）、`themes.css`（パネル 5 つ）、`history.css`（panel の横・縦）。`history.css` → `themes.css` → HTML の `<style>` の順に読み込む（後ろほど優先される）
+  - ブラウザが持っている名前（`status`・`top`・`history`・`name` など）を、関数や定数の名前に使わない
+- `state.js` の `watchState({ poll, render, lost })` は、WebSocket（`/ws`）で届いた状態を `render` に渡し、つながらないあいだは `/state.json` をポーリングする。`web_version` が変わったら（ブリッジを新しくしたとき）ページを読み直す。設定は URL パラメータで受け取る（一覧は各ファイル先頭のコメントと `docs/` の `panels.md`・`djclass.md`・`records.md`）
+- `djclass.html` は配信レイアウトの右下の DJ CLASS パネル（440×216・X1456/Y840）を置き換える固定サイズのパネルで、`state.dj_class.modes[state.dj_class.mode]` を出す（`mode=6B` で固定）。作りは `panel.html` と同じ（内側を不透明に塗り、外枠と影は背景画像側。`palette`/`accent` も同じ。pop ではこのパネルはライム）。値が無いときも隠さず「—」を出す（背景の仮テキストを覆うため）。左上のタグは見出しレイヤーと同じ位置で、CLASS UP! のときだけ `--hot` で揺れるので、OBS では見出しレイヤーより上に置く。`ink`/`paint` は `common.js` のものを使う
+- `panel_vertical.html` と `panel.html` で違うのは、CSS の大きさと、パネルの中の並び（`#upper` / `#lower`。BEST 欄は下の段の右端）、曲名の大きさの一覧だけ
 - **色分け**: JS は要素に `data-mode` / `data-diff` / `data-dlc`（V-Archive の DLC コード `s.dlc`。表示名の `dlc_name` ではない）をつけるだけ。`colors.css` が属性セレクタでカスタムプロパティ `--c` を決め、ボタン数・難易度は各 HTML が `background: var(--c)` で塗る。`ink()` は塗ったあとの `backgroundColor` から、黒か白の文字色を選ぶ。色を JS に書かないこと
 - **収録DLC のバッジ**は、色だけでなく形も `colors.css` にまとめてある（`#pack` / `#dlc` の側で決めるのは高さ `--dlc-h` だけ。`ink()` は通さない）。ゲームの選曲画面に合わせた 2 種類で、値はスクリーンショット（1920×1080）の実測
   - タグ（`[data-dlc]` の既定。コラボ・PLI と、未知のパック）: ジャケットの BPM の下の作品名。`--dlc-line` が枠（`border-image`）、`--dlc-text` が文字（`background-clip: text`）で、どちらもグラデーションを渡す。1 色なら `--c` だけでよい
   - 帯（`:is(...)` の一覧にあるオリジナルDLC）: 画面上部のパック名のタブ。`--dlc-art` が地、`--dlc-ink` が文字色（VE5 だけ白）。柄は 184×40（タブの実寸）の座標で描いた SVG を帯の幅に合わせて伸ばす。ゲームの画像は使わない
   - 規則はどれも詳細度が同じで、後に書いたものが勝つ（既定 → 帯 → 個別の行の順）。HTML 側で `#pack` / `#dlc` に直接書いたプロパティは `colors.css` より優先されてしまうので、`colors=0` 用の見た目は `:not([data-dlc])` に書く
   - 新しいパックが出たら、`DLC_FULL_NAMES`（表示名）と `colors.css`（色。オリジナルDLC は帯の一覧にも。`VE`・`VL`・`VS` で始まるコードは前方一致なので不要）の両方に追加する
-- panel の BEST / RATE 欄（`#best`）は、縁取りと影をボタン数・難易度のバッジと同じ（黒の縁取り・白い影・高さ 30px）にしている。表示中の値が 100.00% なら `data-best="pp"`、MAX COMBO なら `"mc"` を左隣の `#mark` につけ（PERFECT PLAY が優先）、`colors.css` が `--mark` に入れた画像を背景に出す。`colors=0` でも出る。resultNoData（「—」）や未プレイではつけない。overlay には同じ欄が無い
+- panel の BEST / RATE 欄（`#best`）は、縁取りと影をボタン数・難易度のバッジと同じ（黒の縁取り・白い影・高さ 30px）にしている。表示中の値が 100.00% なら `data-best="pp"`、MAX COMBO なら `"mc"` を左隣の `#mark` につけ（PERFECT PLAY が優先）、`colors.css` が `--mark` に入れた画像を背景に出す。`colors=0` でも出る。結果の無いリザルト画面（`noData`。「—」）や未プレイではつけない。overlay には同じ欄が無い
   - マークはゲームの選曲画面（自己ベストの右）のスクリーンショットに合わせて描いた SVG で、ゲームの画像は使わない。data URI の SVG では Web フォントを使えないので、文字は Bebas Neue の字形をパスにしてある
   - `panel.html` の下の段は「`8B`・MAXIMUM・`Lv. 15 (15.2)`・PERFECT PLAY・100.00%」で `.tight` にしてちょうど収まる幅なので、`#mark` の大きさや余白を変えたらこの組み合わせで確かめる
 - 譜面ごとの DJ POWER（`#power`。`s.dj_power`）は、`panel.html` では BEST 欄の真上（`#scores` の中に absolute で置き、下の段の高さと `fitChart` の計算に入れない。幅は BEST 欄にそろえる）、`panel_vertical.html` では BEST 欄（`#mark` があればその）左隣、overlay では `#bottom` の BEST の右に出す。`st.dj_class.enabled` が false か `power=0` なら `body.no-power` で消し、そのときの見た目は DJ POWER の欄が無かったときと同じにする
@@ -23,14 +29,14 @@ paths:
 - `colors=0` の意味は 2 つの HTML で違う。panel は属性をつけず、変更前の見た目（アクセント色 1 色＋枠線）に戻る。overlay はボタン数と DLC だけを灰色に戻し、難易度は変更前と同じく色分けする
 - `panel.html` は配信レイアウト背景の 692×216・位置 X24/Y840 に合わせた固定サイズ。Google Fonts を読み込み、`document.fonts.ready` のあとで `fitTitle`/`fitChart` をやり直す。`fitChart` は下の段がはみ出すと `.tight` で詰める
 - `panel_vertical.html` は配信レイアウトの縦画面（1080×1920）の楽曲情報パネル（720×300・X20/Y20。上の段の左で、右隣が DJ CLASS）用で、ソースは 720×320・X20/Y0。縦画面の見出しタグは枠の上辺にまたがる（キャンバスの Y6）ので、ソースを 20px 上に広げ、上 17px をキャンバスの地（`--canvas` #161618）、次の 3px を枠の上辺の線で塗って、見出しレイヤーの静的な NOW PLAYING を覆う（OBS では見出しレイヤーより上に置く）。タグの位置・大きさは縦・見出しレイヤーと同じ（`top: 6px; left: 16px`、20px）。中は上の段（`#upper`: ジャケット 168×168 と曲情報・ボタン数・難易度・レベル）と下の段（`#lower`: 右寄せで譜面ごとの DJ POWER と BEST 欄。幅は中身に合わせる。背景画像の BEST / DJ POWER の 2 欄はパネルの地で覆う）。レイアウト側の寸法が変わったらここも合わせる
-- `djclass_vertical.html` は縦画面の DJ CLASS パネル（300×300・X760/Y20）用で、ソースは 300×320・X760/Y0。上 20px の作りとタグの位置は `panel_vertical.html` と同じ。JS は `djclass.html` と同じもの（違うのは DJ CLASS を 2 行まで折り返して縮める `fitClass` と、その大きさの `CLASS_SIZES`・`CLASS_H` だけ）で、片方を変えたらもう片方も合わせる
+- `djclass_vertical.html` は縦画面の DJ CLASS パネル（300×300・X760/Y20）用で、ソースは 300×320・X760/Y0。上 20px の作りとタグの位置は `panel_vertical.html` と同じ。JS は `djclass.html` と同じ `djclass.js` で、違うのは DJ CLASS を 2 行まで折り返すこと（`startDjClass` の `lines: 2`）と、その大きさの一覧だけ
 - `session.html` はセッションの累計（`st.session`）のパネル。大きさは DJ CLASS と同じ（440×216、aero などは 454×216）で、専用の枠が無い背景画像では DJ CLASS と同じ場所で差し替えられる。aero・win9x・winxp・winvista の横画面には、チャットの枠を 534 → 308 に縮めて累計の枠を足した背景画像があり、位置は X1449/Y626（チャットのソースは X1456/Y339・440×270）。左がリング（`#ring`。中央に RATE）、右が上から NOTES（`hit_notes`）と判定の割合（`#judge`。縦に 3 行）、プレイ数は見出しに出す。判定は 12 段階を MAX 100%・MAX 1～90%・BREAK の 3 つにまとめる。まとめるのは HTML 側（`JUDGES`）だけで、`/state.json` と `session_judge.txt` は 12 段階のまま。まとめた割合は数を足してから計算して切り捨てる（切り捨て済みの `judge_percent` を足すとずれる）。判定の色は `colors.css` の `data-judge`（ゲームのリザルト画面でリングの周りに出る数字の色）
   - リングはゲームのリザルト画面と同じ描き方（実際のスクリーンショットで、角度と色を確認）: 12 時の位置から反時計回りに MAX 100%（`--ring-100-top` → `--ring-100-bottom` の縦のグラデーション）、MAX 1～90%（`--ring-1-90`。数字の色より濃い）の順で、BREAK の分は描かずに空ける。色は `colors.css`、円弧は JS の `arc()` が SVG の path で描く
   - `.stat`（NOTES）と `.board`（`#ring`・`#judge` の地）は、`djclass.html` の `#power` と `#body::before`（黒い板）に見た目をそろえ、`themes.css` では同じ規則にまとめて書いてある。片方だけを変えないこと
   - 欄の幅は、NOTES が 7 桁、RATE が 100.00%、MAX 100% の数（`judge=count`）が 7 桁、MAX 1～90% と BREAK の数が 6 桁まで収まる大きさ。「～」を半角の「~」にすると、MS UI ゴシック（win9x・winxp）では上付きに見える
 - **履歴**（`panel` の横・縦だけ。`st.history`）: 選曲中（`session`。1 件も無くても、見出しの HISTORY と中身がそろうよう、曲情報ではなく空の一覧と `.p-none` の文を出す）とリザルト画面（`chart`）で、`body.hist` をつけて曲情報（横は `#jacket-box`・`#info`、縦は `#upper`・`#lower`）を隠し、`#history` を出す。`history=0` では出さず、リザルト画面では `result=0` でも出さない
   - 隠れている間も `render` は曲情報を書き換え続ける。隠れた要素は幅が 0 で `fitTitle`・`fitChart` が正しく測れないので、`showHistory`（`hist` の付け外し）は必ずその前に呼ぶ
-  - 行数は JS が `#plays` の高さと `--row` から決める（横は 5 行・4 行、縦は 6 行・5 行でちょうど収まる高さ）。HTML ごとに違うのは `#history` の大きさの変数だけで、`.p-…` の規則と JS は横と縦で同じ。クラス名は、`themes.css` が他のパネルで使う `.rate`・`.t` などと重ならないよう `p-` で始める
+  - 行数は JS が `#plays` の高さと `--row` から決める（横は 5 行・4 行、縦は 6 行・5 行でちょうど収まる高さ）。HTML ごとに違うのは `#history` の大きさの変数だけで、`.p-…` の規則（`history.css`）と JS（`history.js`）は横と縦で同じ。クラス名は、`themes.css` が他のパネルで使う `.rate`・`.t` などと重ならないよう `p-` で始める
   - リザルト画面の上の段の RATE は `result` から出す。結果が届かないプレイ（80% 未満など）では、`current` の行（今回のプレイ）が履歴に入ってから、その値を出す
   - 並びは、選曲中が古い順（下に増えていく）、リザルト画面が新しい順
   - 選曲中の行には、曲名の左にジャケット（`.p-jacket`。大きさは `--row` − 4px）を出す。読み込めなければ `rowJacket` が `loadJacket` と同じ間隔で読み直し、それまでは地の色だけにして列の位置をそろえる。`jacket=0` では列ごと出さない
@@ -47,7 +53,7 @@ paths:
   - 縦画面のパネルだけの調整は `:root…:has(#above)` で分ける（`#above` は縦の 2 つにだけある）。`#power` は panel（ただの文字）と djclass（欄）で役割が違うので、djclass の方は `.bottom #power` で指定する
   - `win9x` の文字は、低解像度の画面のようなドットで描く。MS UI ゴシックは 10〜22px の文字にドットの字形を内蔵していて（実機の Chromium で確認。23px からはなめらかな輪郭になる）、その字形をそのまま使う
     - 文字の大きさは、となりの文字とくっつきにくい 12・13・15・16・17・19・21・22px か、その 2 倍（24・26・32・34・38px）だけを使う（14・18・20px はくっつきやすい）
-    - 24px 以上は、JS の `setDots`（5 つの HTML で同じ）が半分の大きさの字形を canvas に描いて 2 倍に拡大する。なめらかな輪郭をあとから 2px のマス目で切ると、線の太さが 1 ドットと 2 ドットでばらついて崩れるので、この方法に戻さない。文字の色・大きさ・テキストを変えたら `setDots` を呼び直す（`win9x` 以外では文字を入れるだけ）
+    - 24px 以上は、`common.js` の `setDots` が半分の大きさの字形を canvas に描いて 2 倍に拡大する。なめらかな輪郭をあとから 2px のマス目で切ると、線の太さが 1 ドットと 2 ドットでばらついて崩れるので、この方法に戻さない。文字の色・大きさ・テキストを変えたら `setDots` を呼び直す（`win9x` 以外では文字を入れるだけ）
     - 太字に `font-weight` を使わない（ブラウザの太字はにじんで、となりの文字とくっつく）。`text-shadow: 1px 0 currentColor` と `letter-spacing: 1px` で、昔の Windows と同じ 1px ずらした重ね書きにする。`letter-spacing` は整数にする（小数だと間隔が不ぞろいになる）
     - `themes.css` の `--dot`（輪郭のなめらかさをなくす SVG フィルター）は、字形を内蔵していない文字（ハングルなど）のためのもの。要素全体にかかるので、地のある部品は JS の `setLabel` が文字を `.t` で包み、`.t` だけにかける
     - この環境の外で見るときは、本物の MS UI ゴシックが要る。代わりのフォントでは字形の崩れを確かめられない

@@ -170,82 +170,13 @@
   </div>
   <div id="status"></div>
 
+<script src="/common.js"></script>
 <script src="/state.js"></script>
 <script>
-(() => {
-  const q = new URLSearchParams(location.search);
-  // レイアウトの palette と同じ配色（DJ CLASS パネルの色。djclass.html と同じ）
-  const LIME = "#C5F04A", PINK = "#FF8AD8", CYAN = "#6EE7F2";
-  const PALETTES = { pop: LIME, lime: LIME, pink: PINK, cyan: CYAN };
-  const hex = v => (/^[0-9a-fA-F]{6}$/.test(v || "") ? "#" + v : null);
-  // theme: 窓のデザインの配信レイアウト用の見た目（djclass.html と同じ仕組み）。値は NOTES の欄の既定のアクセント色
-  const WIN_THEMES = { aero: "#1C93D6", win9x: "#000080", winxp: "#245EDC", winvista: "#14857B" };
-  const theme = q.get("theme") || "", AERO = Object.hasOwn(WIN_THEMES, theme);
-  if (AERO) document.documentElement.classList.add("theme-aero", "theme-" + theme);
-  if (AERO && q.get("frame") === "1") document.documentElement.classList.add("framed");  // 窓の枠と地も描く（themes.css。背景画像を使わないとき）
-  const accent = hex(q.get("accent")) || (AERO ? WIN_THEMES[theme] : PALETTES[q.get("palette")] || LIME);
-  document.documentElement.style.setProperty("--accent", accent);
+  // 共通の処理（URL パラメータ・窓のデザイン・ドットの文字など）は common.js
+  setupTheme(LIME);  // DJ CLASS パネルと同じ色
+  const showCount = query.get("judge") === "count";  // 判定の欄に、割合の代わりに数を出す
 
-  const opt = {
-    count: q.get("judge") === "count",
-    colors: q.get("colors") !== "0",
-    debug: q.get("debug") === "1",
-    poll: Math.max(150, Number(q.get("poll")) || 400),
-  };
-
-  const $ = id => document.getElementById(id);
-  // win9x は文字だけをドットで描く（themes.css の .t）。地のある部品の文字は span で包んで、地にはかからないようにする
-  const setLabel = (el, text) => {
-    el.textContent = text;
-    if (theme !== "win9x" || !text) return;
-    const t = document.createElement("span");
-    t.className = "t";
-    t.textContent = text;
-    el.replaceChildren(t);
-  };
-  // win9x の大きい文字（24px 以上）。MS UI ゴシックは 22px までの文字にドットの字形を内蔵しているので、半分の大きさで描いてから
-  // 縦横 2 倍に拡大する（なめらかな輪郭をあとから 2px のドットに切ると、線の太さがばらつくため）。
-  // 太字は昔の Windows と同じく、1 ドットずらした重ね書き。
-  // 字形を内蔵していない文字（ハングルなど）のなめらかさは、themes.css の --dot でなくす。文字の色・大きさ・テキストが変わったら呼び直す。win9x 以外では文字を入れるだけ
-  const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  function setDots(el, text) {
-    if (theme !== "win9x") { if (el.textContent !== text) el.textContent = text; return; }
-    el.textContent = text;
-    el.style.wordSpacing = "";
-    const cs = getComputedStyle(el), size = parseFloat(cs.fontSize), n = Math.round(size / 2);  // n: 元の字形の大きさ
-    if (!text || size < 24) return;
-    const PAD = 3, up = Math.round(n * 0.859), H = n + PAD * 2;  // 0.859: MS UI ゴシックの、文字の上端からベースラインまでの割合
-    const use = px => { pen.font = `400 ${px}px ${cs.fontFamily}`; pen.letterSpacing = "1px"; };
-    use(size); const space = pen.measureText(" ").width;
-    use(n); el.style.wordSpacing = (pen.measureText(" ").width * 2 - space) + "px";
-    let ink = cs.color;
-    if (el.dataset.tier === "lord") {  // 縦のグラデーション（colors.css の --tier-gradient と同じ配色）
-      ink = pen.createLinearGradient(0, PAD, 0, PAD + n);
-      ink.addColorStop(0.45, cs.getPropertyValue("--tier-lord-top").trim());
-      ink.addColorStop(0.7, cs.getPropertyValue("--tier-lord-bottom").trim());
-    }
-    const out = [];
-    for (const word of text.split(" ")) {  // 単語ごとに分けて、折り返せるようにする
-      if (out.length) out.push(" ");
-      if (!word) continue;
-      use(n);
-      const W = Math.ceil(pen.measureText(word).width) + 2;
-      pen.canvas.width = W; pen.canvas.height = H;  // 消去もかねる（設定は元に戻る）
-      use(n);
-      pen.fillStyle = ink;
-      pen.fillText(word, 2, PAD + up);
-      pen.fillText(word.replace(/%$/, ""), 3, PAD + up);  // % は太字にするとつぶれる
-      const c = document.createElement("canvas");
-      c.width = W * 2; c.height = H * 2;
-      c.style.cssText = `margin: ${-PAD * 2}px 0 ${-PAD * 2}px -4px; vertical-align: ${(up - n) * 2}px;`;
-      const x = c.getContext("2d");
-      x.imageSmoothingEnabled = false;
-      x.drawImage(pen.canvas, 0, 0, W * 2, H * 2);
-      out.push(c);
-    }
-    el.replaceChildren(...out);
-    el.setAttribute("aria-label", text);
-  }
   // 判定の欄。12 段階の判定（names は st.session.judge のキー）を 3 つにまとめて出す。色は colors.css が data-judge から決める
   const JUDGES = [
     { id: "max_100", label: "MAX 100%", names: ["max_100"] },
@@ -255,13 +186,13 @@
   for (const j of JUDGES) {
     const row = document.createElement("div"), k = document.createElement("span"), n = document.createElement("span");
     row.className = "j"; k.className = "k"; n.className = "n";
-    if (opt.colors) row.dataset.judge = j.id;
+    if (COLORS) row.dataset.judge = j.id;
     k.textContent = j.label;
     row.append(k, n);
     $("judge").appendChild(row);
     j.cell = n;
   }
-  $("ring").classList.toggle("plain", !opt.colors);
+  $("ring").classList.toggle("plain", !COLORS);
 
   // リングの円弧。from・to は 1 周を 1 とした位置で、12 時の位置から反時計回り（ゲームのリングと同じ）。1 周でも描けるよう、半分ずつに分ける
   function arc(from, to) {
@@ -270,29 +201,22 @@
     return `M ${at(from)} A ${R} ${R} 0 0 0 ${at((from + to) / 2)} A ${R} ${R} 0 0 0 ${at(to)}`;
   }
 
-  const fmt = v => (typeof v === "number" ? v.toLocaleString("en-US") : "—");
-  const fmtRate = v => (typeof v === "number" ? v.toFixed(2) + "%" : "—");  // ブリッジが小数第 2 位までで切り捨てた値
-
-  function setStatus(msg) {
-    const el = $("status");
-    el.textContent = msg;
-    el.style.display = opt.debug && msg ? "block" : "none";
-  }
+  const fmtCount = v => (typeof v === "number" ? v.toLocaleString("en-US") : "—");
 
   function render(st) {
     const s = st.session;  // 対応していない版のブリッジでは無い
     const on = Boolean(s && s.enabled);
     setStatus(!on ? "OCR が使えないため、累計を取れません"
       : s.missed ? "読み取れなかったプレイ: " + s.missed : "");
-    setLabel($("tag"), on ? "SESSION - " + fmt(s.plays) + (s.plays === 1 ? " PLAY" : " PLAYS") : "SESSION");
-    setDots($("notes"), on ? fmt(s.hit_notes) : "—");
-    setDots($("rate"), on ? fmtRate(s.rate) : "—");
+    setLabel($("tag"), on ? "SESSION - " + fmtCount(s.plays) + (s.plays === 1 ? " PLAY" : " PLAYS") : "SESSION");
+    setDots($("notes"), on ? fmtCount(s.hit_notes) : "—");
+    setDots($("rate"), on ? fmtRate(s.rate) : "—");  // ブリッジが小数第 2 位までで切り捨てた値
     let pos = 0;  // リングを描き終えた位置
     for (const j of JUDGES) {
       const n = on ? j.names.reduce((sum, name) => sum + s.judge[name], 0) : 0;
       // 割合は、まとめた数から計算して小数第 3 位以下を切り捨てる（ブリッジの judge_percent と同じ。切り捨て済みの割合を足すとずれる）
       const percent = on && s.total_notes ? Math.floor(n * 10000 / s.total_notes) / 100 : null;
-      setDots(j.cell, !on ? "—" : opt.count ? fmt(n) : fmtRate(percent));
+      setDots(j.cell, !on ? "—" : showCount ? fmtCount(n) : fmtRate(percent));
       const part = on && s.total_notes ? n / s.total_notes : 0;
       const seg = document.querySelector("#ring path." + j.id);  // BREAK は描かない（空ける）
       if (seg) seg.setAttribute("d", arc(pos, pos + part));
@@ -300,8 +224,7 @@
     }
   }
 
-  watchState({ poll: opt.poll, render, lost: () => setStatus("ブリッジに接続できません") });
-})();
+  startPage(render);
 </script>
 </body>
 </html>
